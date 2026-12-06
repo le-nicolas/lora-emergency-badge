@@ -231,8 +231,8 @@ void appendLog(uint8_t z, uint8_t trial, uint32_t tod, bool got, uint16_t lat, b
   rec.trial = trial;
   rec.timeOfDay[0] = (uint8_t)tod;
   rec.timeOfDay[1] = (uint8_t)(tod >> BITS_PER_BYTE);
-  rec.timeOfDay[2] = (uint8_t)(tod >> (BITS_PER_BYTE * 2U));
-  rec.latencyMs = got ? lat : 0xFFFFU;
+  rec.timeOfDay[TIME_OF_DAY_HIGH_BYTE_INDEX] = (uint8_t)(tod >> BITS_PER_TWO_BYTES);
+  rec.latencyMs = got ? lat : MAX_UINT16_VALUE;
   rec.flags = (got ? BACKUP_FLAG_RECEIVED : 0) | (timely ? BACKUP_FLAG_ON_TIME : 0);
   rec.rssiDbm = rssi;
   rec.snrQuarterDb = snr;
@@ -262,7 +262,7 @@ void printLog() {
       bytes[i] = EEPROM.read(addr + i);
     }
     uint32_t sec = (uint32_t)rec.timeOfDay[0] | ((uint32_t)rec.timeOfDay[1] << BITS_PER_BYTE) |
-                   ((uint32_t)rec.timeOfDay[2] << (BITS_PER_BYTE * 2U));
+                   ((uint32_t)rec.timeOfDay[TIME_OF_DAY_HIGH_BYTE_INDEX] << BITS_PER_TWO_BYTES);
     char tm[TIME_TEXT_BYTES];
     Protocol::formatTime(tm, sec);
     bool got = rec.flags & BACKUP_FLAG_RECEIVED;
@@ -478,7 +478,7 @@ void serviceRadio() {
       return;
     }
   }
-  if ((uint32_t)(millis() - ackDeadline) < 0x80000000UL) {
+  if ((uint32_t)(millis() - ackDeadline) < TIMER_HALF_RANGE_MS) {
     uint32_t timeoutAt = millis();
     finishTrial(false, timeoutAt);
     state = IDLE;
@@ -547,7 +547,7 @@ void handleCommand(char *line) {
   } else if (commandIs(cmd, PSTR("ZONE"))) {
     char *a = nextToken(&cursor);
     uint16_t n;
-    if (parseUint(a, n) && n >= 1 && n <= 3) {
+    if (parseUint(a, n) && n >= FIRST_REAL_ZONE && n <= LAST_REAL_ZONE) {
       zone = n;
       store.zone = zone;
       saveHeader();
@@ -557,7 +557,8 @@ void handleCommand(char *line) {
   } else if (commandIs(cmd, PSTR("SETCOUNT"))) {
     char *a = nextToken(&cursor), *b = nextToken(&cursor), *c = nextToken(&cursor);
     uint16_t z, s, r;
-    if (parseUint(a, z) && parseUint(b, s) && parseUint(c, r) && z >= 1 && z <= 3 &&
+    if (parseUint(a, z) && parseUint(b, s) && parseUint(c, r) && z >= FIRST_REAL_ZONE &&
+        z <= LAST_REAL_ZONE &&
         s <= MAX_TRIALS && r <= MAX_TRIALS) {
       store.sent[z] = s;
       store.received[z] = r;
@@ -745,7 +746,7 @@ void serviceButton() {
     if (state == WAIT_ACK) {
       return;
     }
-    zone = zone >= 3 ? 1 : zone + 1;
+    zone = zone >= LAST_REAL_ZONE ? FIRST_REAL_ZONE : zone + 1;
     store.zone = zone;
     saveHeader();
     ledZoneCount(zone);
@@ -827,11 +828,11 @@ void setup() {
       delay(LED_PULSE_MS);
     }
   }
-  for (uint8_t i = 0; i < (modeTest ? 2 : 1); i++) {
+  for (uint8_t i = 0; i < (modeTest ? TEST_MODE_FLASH_COUNT : 1); i++) {
     digitalWrite(STATUS_LED_PIN, HIGH);
     delay(LED_PULSE_MS);
     digitalWrite(STATUS_LED_PIN, LOW);
-    if (i + 1 < (modeTest ? 2 : 1)) {
+    if (i + 1 < (modeTest ? TEST_MODE_FLASH_COUNT : 1)) {
       delay(LED_PULSE_MS);
     }
   }
@@ -843,7 +844,7 @@ void loop() {
   serviceRadio();
   uint32_t now = millis();
   if ((state == TEST_GAP || state == CAL_GAP || state == WALK_GAP) &&
-      (uint32_t)(now - scheduledStart) < 0x80000000UL) {
+      (uint32_t)(now - scheduledStart) < TIMER_HALF_RANGE_MS) {
     if (state == TEST_GAP) {
       if (!testBlockActive) {
         state = IDLE;
@@ -861,7 +862,7 @@ void loop() {
       beginTrial(CAL_ZONE, false);
     }
   }
-  if (state == BLOCK_DONE && (int32_t)(now - ledSolidUntil) >= 0) {
+  if (state == BLOCK_DONE && ledSolidActive && (int32_t)(now - ledSolidUntil) >= 0) {
     setLed(false);
     state = IDLE;
     Serial.println(F("# TEST block complete"));

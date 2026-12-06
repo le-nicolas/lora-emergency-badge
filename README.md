@@ -111,6 +111,15 @@ At 57600 baud, send one uppercase command per line:
 
 `CAL` accepts 1–250 trials and an interval of at least one second. The protocol sequence field limits a single calibration or WALK run to 250 packets; after that the zone-0 sequence is full and another run requires restarting CAL/WALK.
 
+## Operator procedure
+
+1. Use `CAL` for calibration trials (for example, `CAL 10 5`). Use `WALK` only as a separate exploratory walk test, not as the calibration run.
+2. Before collecting study data, reset the three real-zone counters with `SETCOUNT 1 0 0`, `SETCOUNT 2 0 0`, and `SETCOUNT 3 0 0`.
+3. Run each zone block by hand in the planned order: select the zone with `ZONE 3`, `ZONE 2`, or `ZONE 1`, then send `START` for that block. Each block contains 25 trials scheduled 30 seconds apart. Wait for the block to finish before selecting the next zone.
+4. Open the serial monitor first, then set the badge clock with `SETTIME hh:mm:ss`.
+5. Do not power-cycle the badge during a block. The block position and schedule are held in RAM and a reboot starts a fresh idle session.
+6. `PressToTx_ms` starts at the first detected button edge and ends immediately before `LoRa.beginPacket()`. It includes button debounce and the EEPROM write that saves the sent counter before transmission.
+
 ## Data and measurement notes
 
 The data format is a **USB serial CSV log, plus an EEPROM backup of the last 80 rows**. The badge emits the header `Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms`. Every diagnostic line starts with `#`; CSV header and data rows are unprefixed. Latency is formatted from integer milliseconds to three decimal seconds. SNR is formatted from quarter-dB steps to two decimals. Missing values are `-`.
