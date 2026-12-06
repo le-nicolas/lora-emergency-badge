@@ -53,7 +53,7 @@ void serviceRadio(){
     while(LoRa.available()){int c=LoRa.read();if(n<PACKET_BUFFER_BYTES-1)data[n++]=(char)c;}
     uint16_t ackSeq;bool valid=Protocol::parseAck(data,n,ackSeq)&&ackSeq==activeSeq;
     if(valid&&(uint32_t)(t1-t0)<=ACK_TIMEOUT_MS){
-      lastRssi=(int16_t)LoRa.packetRssi();lastSnrQuarter=(int8_t)(LoRa.packetSnr()*4.0f);finishTrial(true,t1);state=IDLE;ledPulseUntil=millis()+ACK_BLINK_MS;
+      lastRssi=(int16_t)LoRa.packetRssi();lastSnrQuarter=Protocol::snrToQuarter(LoRa.packetSnr());finishTrial(true,t1);state=IDLE;ledPulseUntil=millis()+ACK_BLINK_MS;
       if(testBlockActive){blockDone++;if(blockDone>=TEST_TRIALS){testBlockActive=false;state=BLOCK_DONE;ledSolidUntil=millis()+BLOCK_DONE_MS;setLed(true);}else{state=TEST_GAP;scheduledStart+=TEST_INTERVAL_MS;}}
       else if(calMode&&calRemaining>0){calRemaining--;if(calRemaining==0){calMode=false;state=IDLE;}else{state=CAL_GAP;scheduledStart+=intervalMs;}}
       else if(walkMode){state=WALK_GAP;scheduledStart+=WALK_INTERVAL_MS;}

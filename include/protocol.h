@@ -2,6 +2,7 @@
 #define PROTOCOL_H
 #include <stddef.h>
 #include <stdint.h>
+#include <math.h>
 #include "config.h"
 
 namespace Protocol {
@@ -29,6 +30,16 @@ inline bool parseAck(const char *s, size_t n, uint16_t &seq) {
 inline void formatLatency(char *out, uint16_t ms) { const uint16_t sec=ms/MILLISECONDS_PER_SECOND, frac=ms%MILLISECONDS_PER_SECOND; uint8_t i=0; if(sec>=DECIMAL_HUNDREDS)out[i++]=char('0'+sec/DECIMAL_HUNDREDS);if(sec>=DECIMAL_BASE)out[i++]=char('0'+(sec/DECIMAL_BASE)%DECIMAL_BASE);out[i++]=char('0'+sec%DECIMAL_BASE);out[i++]='.';out[i++]=char('0'+frac/DECIMAL_HUNDREDS);out[i++]=char('0'+(frac/DECIMAL_BASE)%DECIMAL_BASE);out[i++]=char('0'+frac%DECIMAL_BASE);out[i]='\0'; }
 inline void formatSnr(char *out, int8_t quarters) { int16_t q=quarters;uint8_t i=0;if(q<0){out[i++]='-';q=-q;}uint8_t whole=(uint8_t)(q/SNR_QUARTERS_PER_DB),rem=(uint8_t)(q%SNR_QUARTERS_PER_DB);if(whole>=DECIMAL_BASE)out[i++]=char('0'+whole/DECIMAL_BASE);out[i++]=char('0'+whole%DECIMAL_BASE);out[i++]='.';out[i++]=(rem==0?'0':rem==1?'2':rem==2?'5':'7');out[i++]=(rem==1||rem==3?'5':'0');out[i]='\0'; }
 inline void formatTime(char *out, uint32_t seconds) { const uint32_t secondsPerDay=SECONDS_PER_HOUR*HOURS_PER_DAY; seconds%=secondsPerDay; const uint8_t h=(uint8_t)(seconds/SECONDS_PER_HOUR),m=(uint8_t)((seconds/SECONDS_PER_MINUTE)%SECONDS_PER_MINUTE),s=(uint8_t)(seconds%SECONDS_PER_MINUTE);out[0]=char('0'+h/DECIMAL_BASE);out[1]=char('0'+h%DECIMAL_BASE);out[2]=':';out[3]=char('0'+m/DECIMAL_BASE);out[4]=char('0'+m%DECIMAL_BASE);out[5]=':';out[6]=char('0'+s/DECIMAL_BASE);out[7]=char('0'+s%DECIMAL_BASE);out[TIME_TEXT_BYTES-1]='\0'; }
+
+inline int8_t snrToQuarter(float snrDb) {
+  const float scaled = snrDb * SNR_QUARTERS_PER_DB;
+  if (scaled <= SNR_QUARTER_MIN) return (int8_t)SNR_QUARTER_MIN;
+  if (scaled >= SNR_QUARTER_MAX + 0.5f) return (int8_t)SNR_QUARTER_MAX;
+  long rounded = lroundf(scaled);
+  if (rounded < SNR_QUARTER_MIN) rounded = SNR_QUARTER_MIN;
+  if (rounded > SNR_QUARTER_MAX) rounded = SNR_QUARTER_MAX;
+  return (int8_t)rounded;
+}
 
 inline void copyFormatted(char *out, size_t size, const char *text, size_t length) {
   if (!out || size == 0) return;
