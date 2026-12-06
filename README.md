@@ -11,6 +11,7 @@ This project contains firmware for one Arduino Nano badge and one Nano gateway u
 - `src/gateway/main.cpp`: polling receiver, ACK transmitter, LCD/buzzer, counters, duplicate detection, and commands.
 - `src/bringup_*/main.cpp`: five separate hardware bring-up programs.
 - `test/host_test_protocol.cpp`: plain C++ protocol and formatting assertions.
+- `test/run_host_test.ps1`: compile and run the host protocol tests from the project folder.
 
 PlatformIO uses `sandeepmistry/LoRa` 0.8.0 and `marcoschwartz/LiquidCrystal_I2C` 1.1.4. The registry names resolved successfully during the build.
 
@@ -158,7 +159,7 @@ Result: all nine environments succeeded both before and after the source reforma
 
 All C++ source and header files were reformatted with one statement per line, braces on control-flow blocks, lines under 100 characters, and a short comment on each function. The format-only pass did not change measured RAM or flash usage.
 
-The protocol test source was written, but could not be compiled or run in this Windows environment: `g++ -std=c++11 test/host_test_protocol.cpp -o test/host_test_protocol.exe`, `clang++ -std=c++11 test/host_test_protocol.cpp -o test/host_test_protocol.exe`, and `cl /EHsc test/host_test_protocol.cpp /Fe:test/host_test_protocol.exe` each failed because that compiler command is not installed/on PATH. No radio, LCD, buzzer, button, battery, or timing behavior has been hardware-tested.
+Run the host protocol tests from the project folder with `test\run_host_test.ps1`. The script compiles with `g++ -std=c++11 -Wall -Wextra` and runs the resulting executable. No radio, LCD, buzzer, button, battery, or timing behavior has been hardware-tested.
 
 ## Bring-up order and hardware checklist
 
@@ -176,5 +177,5 @@ Before power-up, check: antenna attached; SX1278 powered at 3.3 V; common ground
 - CAL and WALK sequences use a fresh in-RAM sequence from 001 for each command and stop at 250, matching the packet sequence range. They do not alter real-zone counters or the EEPROM trial log.
 - If a test block encounters a full real zone, the existing counter is left at 250 and the firmware refuses further sends for that zone.
 - The battery divider is connected from the battery source to A0 through R1, then from A0 to ground through R2, with equal 100 kΩ defaults.
-- A host C++ compiler is not installed in the current PowerShell PATH. The plain C++ protocol test is present but was not executed.
+- Run the plain C++ protocol tests with `test\run_host_test.ps1` from the project folder.
 - Radio reception, ACK delivery, latency accuracy, LCD response time, button debounce, buzzer timing, and voltage measurement require hardware and remain unverified here.
