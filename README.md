@@ -134,6 +134,30 @@ Estimate end-to-end time as **PressToTx + alert airtime + RxToDisplay**. Alert a
 
 At close range, record 25 MANUAL presses and the associated badge and gateway rows. Record one slow-motion phone video that shows the badge LED and gateway LCD change together. Compare the video interval with `PressToTx_ms + about 51 ms alert airtime + RxToDisplay_ms`. The video is a visual cross-check; the 51 ms term remains calculated, not measured.
 
+## Build verification
+
+Final compile command:
+
+```powershell
+python -m platformio run -e badge -e badge_oldboot -e gateway -e gateway_oldboot -e bringup_i2c -e bringup_lcd_buzzer -e bringup_badge_io -e bringup_radio_tx -e bringup_radio_rx
+```
+
+Result: all nine environments succeeded. PlatformIO reported these RAM and program sizes:
+
+| Environment | RAM bytes | Flash/program bytes |
+|---|---:|---:|
+| `badge` | 414 | 13,454 |
+| `badge_oldboot` | 414 | 13,454 |
+| `gateway` | 604 | 9,858 |
+| `gateway_oldboot` | 604 | 9,858 |
+| `bringup_i2c` | 404 | 3,700 |
+| `bringup_lcd_buzzer` | 255 | 3,396 |
+| `bringup_badge_io` | 204 | 4,174 |
+| `bringup_radio_tx` | 322 | 5,976 |
+| `bringup_radio_rx` | 312 | 5,752 |
+
+The protocol test source was written, but could not be compiled or run in this Windows environment: `g++ -std=c++11 test/host_test_protocol.cpp -o test/host_test_protocol.exe`, `clang++ -std=c++11 test/host_test_protocol.cpp -o test/host_test_protocol.exe`, and `cl /EHsc test/host_test_protocol.cpp /Fe:test/host_test_protocol.exe` each failed because that compiler command is not installed/on PATH. No radio, LCD, buzzer, button, battery, or timing behavior has been hardware-tested.
+
 ## Bring-up order and hardware checklist
 
 1. Run `bringup_i2c`; confirm the LCD backpack responds at `0x27` (or identify a different address before changing the configured address).
