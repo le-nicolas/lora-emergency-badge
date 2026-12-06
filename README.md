@@ -5,6 +5,59 @@ not contain `/reference`, so the client brief PDF and old Nano sketch were not
 available. This README follows the pasted requirements. No radio, display,
 button, RTC, or buzzer hardware has been verified.
 
+The firmware is a study measurement instrument: it records alert delivery,
+badge-to-gateway ACK latency, RSSI, and SNR. It deliberately has no retries,
+Wi-Fi networking, Bluetooth features, cloud service, or LoRaWAN behavior.
+
+## Radio and packet format
+
+Both devices use the same LoRa configuration: 433 MHz, 15 dBm PA_BOOST, SF7,
+125 kHz bandwidth, coding rate 4/5, CRC enabled, and sync word `0x5A`. Receive
+is polled; the firmware does not use a receive callback or DIO0 interrupt.
+After transmission, each device returns the radio to receive mode.
+
+| Packet | Direction | Exact form | Length |
+| --- | --- | --- | ---: |
+| Alert | Badge → gateway | `TEST|Z#|ID##|#seq` (zone 0–3, ID 00–99, sequence 001–250) | 17 bytes |
+| ACK | Gateway → badge | `ACK|#seq` (sequence 001–250) | 8 bytes |
+
+Parsing checks fixed length, separators, digit fields, and field ranges. Zone 0
+is reserved for calibration; zones 1–3 are study zones. The gateway sends the
+ACK before updating the display, sounding the buzzer, or writing flash.
+
+## Measurement data
+
+For each badge trial, `t0` is sampled immediately before `LoRa.beginPacket()`.
+For a matching ACK, `t1` is sampled before RSSI/SNR reads or other output.
+Latency is `(t1 - t0) / 1000.0` seconds, using unsigned subtraction for
+`millis()` rollover. `OnTime` is one only when an ACK arrives within 3 seconds.
+The ACK wait times out after 5 seconds; missing measurements are logged as
+`-`.
+
+The badge appends and closes the file once per completed real-zone trial at
+`/badge_log.csv`:
+
+```csv
+Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB
+Zone 2,12,08:03:12,0.912,1,1,-97,2.25
+```
+
+Calibration uses zone 0's own saved sequence counter and `/cal_log.csv`:
+
+```csv
+Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB
+```
+
+The gateway appends one row for each valid alert to `/gw_log.csv` after its ACK:
+
+```csv
+GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,AckSent,Duplicate
+```
+
+`Duplicate` means the zone, ID, and sequence match that zone's immediately
+previous valid alert. Trial numbers and selected zone persist in NVS; sent and
+received status counters are runtime counts since boot. LittleFS stores logs.
+
 ## Parts and wiring
 
 Use ESP32 DevKit 30-pin boards. Both radios use 433 MHz LoRa modules with a
@@ -67,6 +120,24 @@ Serial monitor: `python -m platformio device monitor -b 115200`.
 
 Host protocol test (requires a host `g++` compiler):
 `g++ -std=c++17 test/host_test_protocol.cpp -o host_test_protocol && ./host_test_protocol`
+
+Verification record for this workspace: all seven PlatformIO environments
+compiled successfully on 2026-12-06. The host test was not run because `g++` is
+not installed or available on PATH in the workspace shell. The attempted
+command, `g++ -std=c++17 test/host_test_protocol.cpp -o host_test_protocol.exe`,
+returned PowerShell's “The term 'g++' is not recognized” error. PlatformIO
+builds verify compilation only; they do not verify radio delivery, timing,
+peripherals, or battery measurements on hardware.
+
+| Command | Result |
+| --- | --- |
+| `python -m platformio run -e badge` | SUCCESS (9.78 s) |
+| `python -m platformio run -e gateway` | SUCCESS (9.66 s) |
+| `python -m platformio run -e bringup_i2c` | SUCCESS (5.32 s) |
+| `python -m platformio run -e bringup_radio_tx` | SUCCESS (5.72 s) |
+| `python -m platformio run -e bringup_radio_rx` | SUCCESS (5.51 s) |
+| `python -m platformio run -e bringup_oled_buzzer` | SUCCESS (8.85 s) |
+| `python -m platformio run -e bringup_badge_io` | SUCCESS (5.20 s) |
 
 ## Operating the badge
 
