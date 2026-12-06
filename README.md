@@ -1,0 +1,152 @@
+# LoRa emergency badge research prototype
+
+This project contains firmware for one Arduino Nano badge and one Nano gateway using SX1278 (Ra-02) radios at 433 MHz. It is intended to collect delivery, latency, RSSI, SNR, and display timing measurements. Firmware compilation does not verify the radios, LCD, buzzer, divider, or button wiring.
+
+## Files
+
+- `include/config.h`: pin assignments, timings, protocol limits, battery divider, and EEPROM sizes.
+- `include/protocol.h`: Arduino independent alert/ACK builders and parsers plus numeric formatting.
+- `include/radio.h`: the shared `radioBegin()` setup used by both units and the radio bring-up sketches.
+- `src/badge/main.cpp`: MANUAL/TEST operation, button handling, counters, serial commands, clock, and EEPROM backup.
+- `src/gateway/main.cpp`: polling receiver, ACK transmitter, LCD/buzzer, counters, duplicate detection, and commands.
+- `src/bringup_*/main.cpp`: five separate hardware bring-up programs.
+- `test/host_test_protocol.cpp`: plain C++ protocol and formatting assertions.
+
+PlatformIO uses `sandeepmistry/LoRa` 0.8.0 and `marcoschwartz/LiquidCrystal_I2C` 1.1.4. The registry names resolved successfully during the build.
+
+## Wiring
+
+All grounds must be common. Power each SX1278 from 3.3 V only. Fit the antenna before powering the radio. The Nano is 5 V logic; the signals below marked “level shifter” must pass through a suitable 5 V to 3.3 V level shifter before reaching the radio.
+
+### Badge
+
+| Nano pin | Connection | Electrical path |
+|---|---|---|
+| D2 | Momentary button to GND | Direct; `INPUT_PULLUP`, active LOW |
+| D3 | SX1278 DIO0 | Direct |
+| D4 | Status LED and series resistor | Direct; resistor in series |
+| D9 | SX1278 RESET | Level shifter |
+| D10 | SX1278 NSS/CS | Level shifter |
+| D11 | SX1278 MOSI | Level shifter |
+| D12 | SX1278 MISO | Direct from the 3.3 V radio output |
+| D13 | SX1278 SCK | Level shifter |
+| A0 | Battery divider midpoint | Through the divider; R1=100 kΩ from battery positive to A0, R2=100 kΩ from A0 to GND |
+| 3.3 V | SX1278 VCC | Radio supply, never 5 V |
+
+### Gateway
+
+| Nano pin | Connection | Electrical path |
+|---|---|---|
+| D3 | SX1278 DIO0 | Direct |
+| D5 | Buzzer input | Direct, HIGH sounds |
+| D9 | SX1278 RESET | Level shifter |
+| D10 | SX1278 NSS/CS | Level shifter |
+| D11 | SX1278 MOSI | Level shifter |
+| D12 | SX1278 MISO | Direct from the 3.3 V radio output |
+| D13 | SX1278 SCK | Level shifter |
+| A4/SDA | LCD SDA | I2C; address `0x27` |
+| A5/SCL | LCD SCL | I2C |
+| 3.3 V | SX1278 VCC | Radio supply, never 5 V |
+
+## Build and upload
+
+Run these from this directory in PowerShell. Each environment builds only its own `src` folder.
+
+```powershell
+python -m platformio run -e badge
+python -m platformio run -e badge -t upload
+python -m platformio device monitor -e badge
+
+python -m platformio run -e badge_oldboot
+python -m platformio run -e badge_oldboot -t upload
+
+python -m platformio run -e gateway
+python -m platformio run -e gateway -t upload
+python -m platformio device monitor -e gateway
+
+python -m platformio run -e gateway_oldboot
+python -m platformio run -e gateway_oldboot -t upload
+
+python -m platformio run -e bringup_i2c
+python -m platformio run -e bringup_i2c -t upload
+python -m platformio run -e bringup_lcd_buzzer
+python -m platformio run -e bringup_lcd_buzzer -t upload
+python -m platformio run -e bringup_badge_io
+python -m platformio run -e bringup_badge_io -t upload
+python -m platformio run -e bringup_radio_tx
+python -m platformio run -e bringup_radio_tx -t upload
+python -m platformio run -e bringup_radio_rx
+python -m platformio run -e bringup_radio_rx -t upload
+```
+
+Use `badge` and `gateway` for Nano boards with the new bootloader. If upload synchronization fails on an older Nano bootloader, choose the matching `_oldboot` environment. The bring-up environments use the new bootloader board definition.
+
+## Radio and packet behavior
+
+Both units share the same setup: 433 MHz, 15 dBm PA_BOOST, SF7, 125 kHz bandwidth, coding rate 4/5, CRC enabled, sync word `0x5A`, and 1 MHz SPI. A radio initialization failure prints a `#`-prefixed message and halts; the gateway also shows the failure on its LCD and the badge blinks its LED.
+
+The installed LoRa 0.8.0 `LoRa.cpp` was inspected. `parsePacket()` puts the radio into single-receive mode when it is not already receiving. A successfully received packet puts it in standby, and the next `parsePacket()` poll starts single receive again. Therefore neither the gateway nor badge calls `LoRa.receive()`.
+
+Alerts are exactly `TEST|Z#|ID##|#seq` (17 bytes); ACKs are exactly `ACK|#seq` (8 bytes). Parsers reject wrong lengths, separators, digits, zones, and sequence ranges. Real-zone trials use sequences 001–250. Zone 0 is used for CAL and WALK without changing the three real-zone counters.
+
+## Badge use and commands
+
+At boot, hold the button through the 50 ms settling interval to select TEST mode; otherwise MANUAL is selected. The LED flashes once for MANUAL and twice for TEST. A short press in MANUAL sends one alert and waits up to five seconds for its matching ACK. A short press in TEST starts a block of 25 alerts, with trial starts scheduled 30 seconds apart. A short press between ACK waits aborts the block. A long press in either mode advances the zone 1 → 2 → 3 → 1. `START` and `STOP` control a TEST block over serial. Button input is ignored during an ACK wait.
+
+At 57600 baud, send one uppercase command per line:
+
+| Command | Action |
+|---|---|
+| `STATUS` | Mode, zone, sent/received counts for zones 1–3, battery volts, clock, and free RAM estimate |
+| `BATT` | Read supply with the internal 1.1 V bandgap method, read A0, and report battery volts; warn below 3.50 V |
+| `ZONE n` | Select zone 1–3 |
+| `SETCOUNT z sent recv` | Set real-zone counters |
+| `SETTIME hh:mm:ss` | Set software clock; clock starts at 00:00:00 after power-up |
+| `START` / `STOP` | Start / abort TEST operation |
+| `DUMP` | Print the CSV header and backup rows oldest first |
+| `CLEAR YES` | Clear the EEPROM backup log; `YES` is required |
+| `CAL [n] [s]` | Send `n` zone-0 calibration alerts at `s` second intervals; defaults are 10 and 5 |
+| `WALK` | Send zone-0 packets every two seconds and print uptime, RSSI, SNR, and ok/fail; stop with `STOP` or a short button press |
+
+`CAL` accepts 1–250 trials and an interval of at least one second. The protocol sequence field limits a single calibration or WALK run to 250 packets; after that the zone-0 sequence is full and another run requires restarting CAL/WALK.
+
+## Data and measurement notes
+
+The data format is a **USB serial CSV log, plus an EEPROM backup of the last 80 rows**. The badge emits the header `Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms`. Every diagnostic line starts with `#`; CSV header and data rows are unprefixed. Latency is formatted from integer milliseconds to three decimal seconds. SNR is formatted from quarter-dB steps to two decimals. Missing values are `-`.
+
+The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. It transmits the ACK before touching the LCD, buzzer, or serial output. `RxToDisplay_ms` is measured from the first `parsePacket()` return with a packet to completion of the LCD update. It therefore includes the ACK airtime.
+
+On the badge, `PressToTx_ms` is the time from the first detected button edge, before debounce, to immediately before `LoRa.beginPacket()`. It is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`.
+
+Estimate end-to-end time as **PressToTx + alert airtime + RxToDisplay**. Alert airtime is about 51 ms by calculation for this packet and radio configuration; it is not a measured value. ACK airtime is included in `RxToDisplay_ms`.
+
+## Calibration procedure (brief Section 6 mapping)
+
+1. **Timer check:** run `CAL` (for example `CAL 10 5`) and compare the displayed start/end times and intervals with a stopwatch.
+2. **Count check:** issue `STATUS`, perform a known number of real-zone presses, issue `STATUS` again, and compare the counter difference to a manual count.
+3. **Walk test:** issue `WALK` in a clear path, then repeat with a wall between the units. Compare ok/fail, RSSI, and SNR rows.
+4. **Close-range check:** place the units close together with antennas attached, then perform 25 MANUAL presses and check received/on-time counts and latency.
+5. **Battery check:** issue `BATT`; compare its voltage with a multimeter and verify the warning threshold with a safe, controlled supply.
+
+## Press-to-display bench procedure
+
+At close range, record 25 MANUAL presses and the associated badge and gateway rows. Record one slow-motion phone video that shows the badge LED and gateway LCD change together. Compare the video interval with `PressToTx_ms + about 51 ms alert airtime + RxToDisplay_ms`. The video is a visual cross-check; the 51 ms term remains calculated, not measured.
+
+## Bring-up order and hardware checklist
+
+1. Run `bringup_i2c`; confirm the LCD backpack responds at `0x27` (or identify a different address before changing the configured address).
+2. Run `bringup_lcd_buzzer`; confirm LCD text and a 200 ms buzzer beep every two seconds.
+3. Run `bringup_badge_io`; confirm button state, LED toggle, and battery reading.
+4. Run `bringup_radio_rx` and `bringup_radio_tx` on separate units; check packet text, RSSI/SNR, and PONG replies.
+5. Install the badge and gateway firmware and check one manual alert, matching ACK, LCD update, buzzer, and both CSV streams.
+
+Before power-up, check: antenna attached; SX1278 powered at 3.3 V; common ground; level shifter on Nano D9/D10/D11/D13 radio signals; direct D3 DIO0 and D12 MISO; no 5 V radio input; correct button pull-up wiring; LED series resistor; battery divider orientation and values; LCD address and A4/A5 wiring; buzzer polarity; and serial monitor at 57600 baud.
+
+## Assumptions
+
+- The requested `/reference` folder was absent from this new workspace, so the client brief PDF (including the original Section 6 wording) and old Nano proof-of-concept could not be read. This implementation follows the pasted requirements and does not modify the separate `KongHua` folder.
+- CAL and WALK sequences use a fresh in-RAM sequence from 001 for each command and stop at 250, matching the packet sequence range. They do not alter real-zone counters or the EEPROM trial log.
+- If a test block encounters a full real zone, the existing counter is left at 250 and the firmware refuses further sends for that zone.
+- The battery divider is connected from the battery source to A0 through R1, then from A0 to ground through R2, with equal 100 kΩ defaults.
+- A host C++ compiler is not installed in the current PowerShell PATH. The plain C++ protocol test is present but was not executed.
+- Radio reception, ACK delivery, latency accuracy, LCD response time, button debounce, buzzer timing, and voltage measurement require hardware and remain unverified here.
