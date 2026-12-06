@@ -34,6 +34,7 @@ static const uint32_t LONG_PRESS_MS = 1500UL;
 static const uint32_t BOOT_SETTLE_MS = 50UL;
 static const uint32_t LED_HEARTBEAT_MS = 2000UL;
 static const uint32_t LED_PULSE_MS = 50UL;
+static const uint32_t ACK_BLINK_MS = 500UL;
 static const uint32_t BLOCK_DONE_MS = 3000UL;
 static const uint32_t LCD_HOLD_MS = 10000UL;
 static const uint32_t BUZZER_ALERT_MS = 1000UL;
