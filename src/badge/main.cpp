@@ -47,7 +47,8 @@ bool buttonRawLast = false, buttonStable = false, pressActive = false, longHandl
 uint32_t rawEdgeAt = 0, pressStarted = 0, firstEdgeMicros = 0, pressToTx = 0;
 bool pressEdgePending = false;
 uint32_t ledPulseUntil = 0, heartbeatAt = 0, ledSolidUntil = 0;
-bool ledPulseActive = false, ledSolidActive = false;
+uint32_t blockDoneUntil = 0;
+bool ledPulseActive = false, ledSolidActive = false, blockDoneActive = false;
 uint8_t errorBlinks = 0, zoneBlinks = 0;
 uint32_t blinkAt = 0;
 bool ledPhase = false;
@@ -457,6 +458,8 @@ void serviceRadio() {
           state = BLOCK_DONE;
           ledSolidUntil = millis() + BLOCK_DONE_MS;
           ledSolidActive = true;
+          blockDoneUntil = ledSolidUntil;
+          blockDoneActive = true;
           setLed(true);
         } else {
           state = TEST_GAP;
@@ -491,6 +494,8 @@ void serviceRadio() {
         state = BLOCK_DONE;
         ledSolidUntil = millis() + BLOCK_DONE_MS;
         ledSolidActive = true;
+        blockDoneUntil = ledSolidUntil;
+        blockDoneActive = true;
         setLed(true);
       } else {
         state = TEST_GAP;
@@ -862,7 +867,9 @@ void loop() {
       beginTrial(CAL_ZONE, false);
     }
   }
-  if (state == BLOCK_DONE && ledSolidActive && (int32_t)(now - ledSolidUntil) >= 0) {
+  if (state == BLOCK_DONE && blockDoneActive &&
+      (int32_t)(now - blockDoneUntil) >= 0) {
+    blockDoneActive = false;
     setLed(false);
     state = IDLE;
     Serial.println(F("# TEST block complete"));
