@@ -5,7 +5,8 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-& .\test\host_test_protocol.exe
+$testOutput = & .\test\host_test_protocol.exe
 $testExitCode = $LASTEXITCODE
+Write-Output $testOutput
 Write-Output "host_test_protocol exit code: $testExitCode"
 exit $testExitCode
