@@ -30,6 +30,6 @@ void loop() {
     Serial.print(F("# button="));
     Serial.print(digitalRead(BUTTON_PIN) == LOW ? F("pressed") : F("released"));
     Serial.print(F(" battery="));
-    Serial.println(mv / 1000.0, DECIMAL_PLACES_MILLIVOLTS);
+    Serial.println(mv / (double)MILLISECONDS_PER_SECOND, DECIMAL_PLACES_MILLIVOLTS);
   }
 }

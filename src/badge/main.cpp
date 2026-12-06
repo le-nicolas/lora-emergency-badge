@@ -12,7 +12,7 @@ struct __attribute__((packed)) StoreHeader {
   uint8_t magic, version, zone, sent[ZONE_COUNT], received[ZONE_COUNT], head, count, checksum;
 };
 struct __attribute__((packed)) BackupRecord {
-  uint8_t zone, trial, timeOfDay[3];
+  uint8_t zone, trial, timeOfDay[TIME_OF_DAY_BYTES];
   uint16_t latencyMs;
   uint8_t flags;
   int16_t rssiDbm;
@@ -41,11 +41,13 @@ uint32_t intervalMs = TEST_INTERVAL_MS;
 bool calMode = false, walkMode = false, testBlockActive = false;
 char commandLine[SERIAL_LINE_BYTES];
 uint8_t commandLength = 0;
+bool commandTooLong = false;
 bool buttonRawLast = false, buttonStable = false, pressActive = false, longHandled = false,
      pressSuppressed = false;
 uint32_t rawEdgeAt = 0, pressStarted = 0, firstEdgeMicros = 0, pressToTx = 0;
 bool pressEdgePending = false;
 uint32_t ledPulseUntil = 0, heartbeatAt = 0, ledSolidUntil = 0;
+bool ledPulseActive = false, ledSolidActive = false;
 uint8_t errorBlinks = 0, zoneBlinks = 0;
 uint32_t blinkAt = 0;
 bool ledPhase = false;
@@ -92,7 +94,7 @@ void loadStore() {
 void setLed(bool on) { digitalWrite(STATUS_LED_PIN, on ? HIGH : LOW); }
 // Return the current software clock in seconds since midnight.
 uint32_t clockSeconds() {
-  return (clockSetSeconds + (uint32_t)(millis() - clockSetAt) / 1000UL) %
+  return (clockSetSeconds + (uint32_t)(millis() - clockSetAt) / MILLISECONDS_PER_SECOND) %
          SOFTWARE_CLOCK_DAY_SECONDS;
 }
 // Measure supply voltage using the internal bandgap reference.
@@ -146,15 +148,15 @@ void printBattery() {
     return;
   }
   Serial.print(F("# Battery "));
-  Serial.print(mv / 1000);
+  Serial.print(mv / MILLISECONDS_PER_SECOND);
   Serial.print('.');
-  if (mv % 1000 < 100) {
+  if (mv % MILLISECONDS_PER_SECOND < DECIMAL_HUNDREDS) {
     Serial.print('0');
   }
-  if (mv % 1000 < 10) {
+  if (mv % MILLISECONDS_PER_SECOND < DECIMAL_BASE) {
     Serial.print('0');
   }
-  Serial.print(mv % 1000);
+  Serial.print(mv % MILLISECONDS_PER_SECOND);
   Serial.println(F(" V"));
   if (mv < BATTERY_LOW_MV) {
     Serial.println(F("# WARNING battery below 3.50 V"));
@@ -162,15 +164,15 @@ void printBattery() {
 }
 // Print millivolts as a fixed three-decimal voltage.
 void printVolts(uint32_t mv) {
-  Serial.print(mv / 1000UL);
+  Serial.print(mv / MILLISECONDS_PER_SECOND);
   Serial.print('.');
-  if (mv % 1000UL < 100UL) {
+  if (mv % MILLISECONDS_PER_SECOND < DECIMAL_HUNDREDS) {
     Serial.print('0');
   }
-  if (mv % 1000UL < 10UL) {
+  if (mv % MILLISECONDS_PER_SECOND < DECIMAL_BASE) {
     Serial.print('0');
   }
-  Serial.print(mv % 1000UL);
+  Serial.print(mv % MILLISECONDS_PER_SECOND);
 }
 // Print the exact live trial CSV header.
 void printHeader() {
@@ -213,9 +215,9 @@ void printData(uint8_t z, uint8_t trial, const char *timeText, bool got, uint16_
   }
   Serial.print(',');
   if (hasPress) {
-    Serial.print(pressMs / 10);
+    Serial.print(pressMs / DECIMAL_BASE);
     Serial.print('.');
-    Serial.print(pressMs % 10);
+    Serial.print(pressMs % DECIMAL_BASE);
   } else {
     Serial.print('-');
   }
@@ -228,10 +230,10 @@ void appendLog(uint8_t z, uint8_t trial, uint32_t tod, bool got, uint16_t lat, b
   rec.zone = z;
   rec.trial = trial;
   rec.timeOfDay[0] = (uint8_t)tod;
-  rec.timeOfDay[1] = (uint8_t)(tod >> 8);
-  rec.timeOfDay[2] = (uint8_t)(tod >> 16);
+  rec.timeOfDay[1] = (uint8_t)(tod >> BITS_PER_BYTE);
+  rec.timeOfDay[2] = (uint8_t)(tod >> (BITS_PER_BYTE * 2U));
   rec.latencyMs = got ? lat : 0xFFFFU;
-  rec.flags = (got ? 1 : 0) | (timely ? 2 : 0);
+  rec.flags = (got ? BACKUP_FLAG_RECEIVED : 0) | (timely ? BACKUP_FLAG_ON_TIME : 0);
   rec.rssiDbm = rssi;
   rec.snrQuarterDb = snr;
   uint16_t addr = EEPROM_LOG_ADDR + (uint16_t)logHead * EEPROM_RECORD_BYTES;
@@ -259,13 +261,13 @@ void printLog() {
     for (uint8_t i = 0; i < EEPROM_RECORD_BYTES; i++) {
       bytes[i] = EEPROM.read(addr + i);
     }
-    uint32_t sec = (uint32_t)rec.timeOfDay[0] | ((uint32_t)rec.timeOfDay[1] << 8) |
-                   ((uint32_t)rec.timeOfDay[2] << 16);
+    uint32_t sec = (uint32_t)rec.timeOfDay[0] | ((uint32_t)rec.timeOfDay[1] << BITS_PER_BYTE) |
+                   ((uint32_t)rec.timeOfDay[2] << (BITS_PER_BYTE * 2U));
     char tm[TIME_TEXT_BYTES];
     Protocol::formatTime(tm, sec);
-    bool got = rec.flags & 1;
+    bool got = rec.flags & BACKUP_FLAG_RECEIVED;
     printData(rec.zone, rec.trial, tm, got, rec.latencyMs, rec.rssiDbm, rec.snrQuarterDb,
-              (rec.flags & 2) != 0, false, 0);
+              (rec.flags & BACKUP_FLAG_ON_TIME) != 0, false, 0);
   }
 }
 // Parse a bounded unsigned decimal token.
@@ -278,8 +280,8 @@ bool parseUint(const char *s, uint16_t &v) {
     if (*s < '0' || *s > '9') {
       return false;
     }
-    n = n * 10U + (uint8_t)(*s - '0');
-    if (n > 65535U) {
+    n = n * DECIMAL_BASE + (uint8_t)(*s - '0');
+    if (n > MAX_UINT16_VALUE) {
       return false;
     }
     s++;
@@ -305,7 +307,7 @@ void beginTrial(uint8_t trialZone, bool includePress) {
     uint8_t count = store.sent[z];
     if (count >= MAX_TRIALS) {
       Serial.println(F("# ZONE FULL"));
-      errorBlinks = 3;
+      errorBlinks = ERROR_BLINK_COUNT;
       blinkAt = millis();
       return;
     }
@@ -328,7 +330,7 @@ void beginTrial(uint8_t trialZone, bool includePress) {
   LoRa.beginPacket();
   LoRa.print(packet);
   LoRa.endPacket();
-  pressToTx = (uint32_t)(t0Micros - firstEdgeMicros) / 100UL;
+  pressToTx = (uint32_t)(t0Micros - firstEdgeMicros) / MICROSECONDS_PER_TENTH_MILLISECOND;
   ackDeadline = t0 + ACK_TIMEOUT_MS;
   received = false;
   onTime = false;
@@ -355,7 +357,8 @@ void finishTrial(bool got, uint32_t t1) {
     lastSnrQuarter = 0;
   }
   char tm[TIME_TEXT_BYTES];
-  Protocol::formatTime(tm, (clockSetSeconds + (uint32_t)(t0 - clockSetAt) / 1000UL) %
+  Protocol::formatTime(tm, (clockSetSeconds + (uint32_t)(t0 - clockSetAt) /
+                                                   MILLISECONDS_PER_SECOND) %
                                SOFTWARE_CLOCK_DAY_SECONDS);
   uint8_t rowZone = activeZone;
   uint8_t rowTrial = activeZone ? store.sent[rowZone] : activeSeq;
@@ -417,7 +420,7 @@ void finishTrial(bool got, uint32_t t1) {
   pressEdgePending = false;
   if (activeZone > 0 && !calMode && !walkMode) {
     appendLog(rowZone, rowTrial,
-              (clockSetSeconds + (uint32_t)(t0 - clockSetAt) / 1000UL) %
+              (clockSetSeconds + (uint32_t)(t0 - clockSetAt) / MILLISECONDS_PER_SECOND) %
                   SOFTWARE_CLOCK_DAY_SECONDS,
               got, latency, onTime, lastRssi, lastSnrQuarter);
   }
@@ -446,12 +449,14 @@ void serviceRadio() {
       finishTrial(true, t1);
       state = IDLE;
       ledPulseUntil = millis() + ACK_BLINK_MS;
+      ledPulseActive = true;
       if (testBlockActive) {
         blockDone++;
         if (blockDone >= TEST_TRIALS) {
           testBlockActive = false;
           state = BLOCK_DONE;
           ledSolidUntil = millis() + BLOCK_DONE_MS;
+          ledSolidActive = true;
           setLed(true);
         } else {
           state = TEST_GAP;
@@ -477,7 +482,7 @@ void serviceRadio() {
     uint32_t timeoutAt = millis();
     finishTrial(false, timeoutAt);
     state = IDLE;
-    errorBlinks = 3;
+    errorBlinks = ERROR_BLINK_COUNT;
     blinkAt = millis();
     if (testBlockActive) {
       blockDone++;
@@ -485,6 +490,7 @@ void serviceRadio() {
         testBlockActive = false;
         state = BLOCK_DONE;
         ledSolidUntil = millis() + BLOCK_DONE_MS;
+        ledSolidActive = true;
         setLed(true);
       } else {
         state = TEST_GAP;
@@ -561,12 +567,16 @@ void handleCommand(char *line) {
     }
   } else if (commandIs(cmd, PSTR("SETTIME"))) {
     char *a = nextToken(&cursor);
-    if (a && strlen(a) == 8 && a[2] == ':' && a[5] == ':') {
-      char hh[TIME_COMPONENT_BYTES] = {a[0], a[1], 0}, mm[TIME_COMPONENT_BYTES] = {a[3], a[4], 0},
-           ss[TIME_COMPONENT_BYTES] = {a[6], a[7], 0};
+    if (a && strlen(a) == TIME_TEXT_LENGTH && a[TIME_HOUR_SEPARATOR_INDEX] == ':' &&
+        a[TIME_MINUTE_SEPARATOR_INDEX] == ':') {
+      char hh[TIME_COMPONENT_BYTES] = {a[TIME_HOUR_TENS_INDEX], a[TIME_HOUR_ONES_INDEX], 0};
+      char mm[TIME_COMPONENT_BYTES] = {a[TIME_MINUTE_TENS_INDEX], a[TIME_MINUTE_ONES_INDEX], 0};
+      char ss[TIME_COMPONENT_BYTES] = {a[TIME_SECOND_TENS_INDEX], a[TIME_SECOND_ONES_INDEX], 0};
       uint16_t h, m, s;
-      if (parseUint(hh, h) && parseUint(mm, m) && parseUint(ss, s) && h < 24 && m < 60 && s < 60) {
-        clockSetSeconds = (uint32_t)h * 3600UL + (uint32_t)m * 60UL + s;
+      if (parseUint(hh, h) && parseUint(mm, m) && parseUint(ss, s) && h < HOURS_PER_DAY &&
+          m < SECONDS_PER_MINUTE && s < SECONDS_PER_MINUTE) {
+        clockSetSeconds = (uint32_t)h * SECONDS_PER_HOUR +
+                          (uint32_t)m * SECONDS_PER_MINUTE + s;
         clockSetAt = millis();
       } else {
         Serial.println(F("# invalid SETTIME"));
@@ -611,7 +621,8 @@ void handleCommand(char *line) {
     }
   } else if (commandIs(cmd, PSTR("CAL"))) {
     char *a = nextToken(&cursor), *b = nextToken(&cursor);
-    uint16_t n = CAL_DEFAULT_TRIALS, s = CAL_DEFAULT_INTERVAL_MS / 1000UL;
+    uint16_t n = CAL_DEFAULT_TRIALS,
+             s = CAL_DEFAULT_INTERVAL_MS / MILLISECONDS_PER_SECOND;
     if (a && !parseUint(a, n)) {
       n = 0;
     }
@@ -621,7 +632,7 @@ void handleCommand(char *line) {
     if (n >= 1 && n <= CAL_MAX_TRIALS && s >= 1 && state == IDLE) {
       calRemaining = (uint8_t)n;
       zoneZeroSeq = 0;
-      intervalMs = (uint32_t)s * 1000UL;
+      intervalMs = (uint32_t)s * MILLISECONDS_PER_SECOND;
       calMode = true;
       walkMode = false;
       testBlockActive = false;
@@ -654,11 +665,20 @@ void serviceSerial() {
       continue;
     }
     if (c == '\n') {
-      commandLine[commandLength] = '\0';
-      handleCommand(commandLine);
+      if (commandTooLong) {
+        Serial.println(F("# line too long"));
+      } else {
+        commandLine[commandLength] = '\0';
+        handleCommand(commandLine);
+      }
       commandLength = 0;
+      commandTooLong = false;
+    } else if (commandTooLong) {
+      continue;
     } else if (commandLength < SERIAL_LINE_BYTES - 1) {
       commandLine[commandLength++] = c;
+    } else {
+      commandTooLong = true;
     }
   }
 }
@@ -734,12 +754,12 @@ void serviceButton() {
 // Update heartbeat, result, error, and zone LED patterns.
 void serviceLed() {
   uint32_t now = millis();
-  if (ledSolidUntil && (int32_t)(now - ledSolidUntil) < 0) {
+  if (ledSolidActive && (int32_t)(now - ledSolidUntil) < 0) {
     setLed(true);
     return;
   }
-  if (ledSolidUntil) {
-    ledSolidUntil = 0;
+  if (ledSolidActive) {
+    ledSolidActive = false;
     setLed(false);
   }
   if (errorBlinks) {
@@ -764,12 +784,12 @@ void serviceLed() {
     }
     return;
   }
-  if (ledPulseUntil) {
+  if (ledPulseActive) {
     if ((int32_t)(now - ledPulseUntil) < 0) {
       setLed(true);
       return;
     }
-    ledPulseUntil = 0;
+    ledPulseActive = false;
     setLed(false);
   }
   if (buttonRawLast) {
@@ -779,6 +799,7 @@ void serviceLed() {
   if ((uint32_t)(now - heartbeatAt) >= LED_HEARTBEAT_MS) {
     heartbeatAt = now;
     ledPulseUntil = now + LED_PULSE_MS;
+    ledPulseActive = true;
     setLed(true);
     return;
   }

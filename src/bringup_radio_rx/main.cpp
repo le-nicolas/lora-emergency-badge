@@ -27,10 +27,10 @@ void loop() {
     Serial.print(F(" RSSI="));
     Serial.print(rssi);
     Serial.print(F(" SNR="));
-    Serial.println(snr, 2);
+    Serial.println(snr, SNR_DECIMAL_PLACES);
     LoRa.beginPacket();
     LoRa.print(F("PONG "));
-    LoRa.print(packet + 5);
+    LoRa.print(packet + RADIO_BRINGUP_PONG_PREFIX_BYTES);
     LoRa.endPacket();
   }
 }

@@ -14,8 +14,10 @@ uint8_t previousId[ZONE_COUNT] = {0, 0, 0, 0};
 uint16_t previousSeq[ZONE_COUNT] = {0, 0, 0, 0};
 bool previousValid[ZONE_COUNT] = {false, false, false, false};
 uint32_t buzzerUntil = 0, lcdUntil = 0, lcdPageAt = 0;
+bool buzzerActive = false, lcdActive = false;
 char commandLine[SERIAL_LINE_BYTES];
 uint8_t commandLength = 0;
+bool commandTooLong = false;
 uint8_t lcdZone = 0, lcdId = 0;
 uint16_t lcdSeq = 0;
 int16_t lcdRssi = 0;
@@ -36,7 +38,7 @@ void showAlertPage() {
   lcd.print(F("Alert Received!"));
   lcd.setCursor(0, 1);
   lcd.print(F("ID:"));
-  if (lcdId < 10) {
+  if (lcdId < DECIMAL_BASE) {
     lcd.print('0');
   }
   lcd.print(lcdId);
@@ -48,10 +50,10 @@ void showAlertPage() {
     lcd.print(lcdZone);
   }
   lcd.print(F(" #"));
-  if (lcdSeq < 100) {
+  if (lcdSeq < DECIMAL_HUNDREDS) {
     lcd.print('0');
   }
-  if (lcdSeq < 10) {
+  if (lcdSeq < DECIMAL_BASE) {
     lcd.print('0');
   }
   lcd.print(lcdSeq);
@@ -70,13 +72,13 @@ void showSignalPage() {
 }
 // Alternate alert and signal pages without blocking the receive loop.
 void serviceDisplay(uint32_t now) {
-  if (lcdUntil && (int32_t)(now - lcdUntil) >= 0) {
+  if (lcdActive && (int32_t)(now - lcdUntil) >= 0) {
     writeReady();
-    lcdUntil = 0;
+    lcdActive = false;
     lcdPageAt = 0;
     return;
   }
-  if (lcdUntil && (int32_t)(now - lcdPageAt) >= 0) {
+  if (lcdActive && (int32_t)(now - lcdPageAt) >= 0) {
     showingSignalPage = !showingSignalPage;
     if (showingSignalPage) {
       showSignalPage();
@@ -115,33 +117,43 @@ void serviceCommand() {
       continue;
     }
     if (c == '\n') {
-      commandLine[commandLength] = '\0';
-      if (strcmp_P(commandLine, PSTR("STATUS")) == 0) {
-        Serial.print(F("# STATUS bad="));
-        Serial.print(badPackets);
-        for (uint8_t z = 0; z < ZONE_COUNT; z++) {
-          Serial.print(F(" z"));
-          Serial.print(z);
-          Serial.print('=');
-          Serial.print(zoneCount[z]);
+      if (commandTooLong) {
+        Serial.println(F("# line too long"));
+      } else {
+        commandLine[commandLength] = '\0';
+        if (strcmp_P(commandLine, PSTR("STATUS")) == 0) {
+          Serial.print(F("# STATUS bad="));
+          Serial.print(badPackets);
+          for (uint8_t z = 0; z < ZONE_COUNT; z++) {
+            Serial.print(F(" z"));
+            Serial.print(z);
+            Serial.print('=');
+            Serial.print(zoneCount[z]);
+          }
+          Serial.println();
+        } else if (strcmp_P(commandLine, PSTR("BUZZ")) == 0) {
+          digitalWrite(BUZZER_PIN, HIGH);
+          buzzerUntil = millis() + BUZZER_ALERT_MS;
+          buzzerActive = true;
         }
-        Serial.println();
-      } else if (strcmp_P(commandLine, PSTR("BUZZ")) == 0) {
-        digitalWrite(BUZZER_PIN, HIGH);
-        buzzerUntil = millis() + BUZZER_ALERT_MS;
       }
       commandLength = 0;
+      commandTooLong = false;
+    } else if (commandTooLong) {
+      continue;
     } else if (commandLength < SERIAL_LINE_BYTES - 1) {
       commandLine[commandLength++] = c;
+    } else {
+      commandTooLong = true;
     }
   }
 }
 // Poll the radio and ACK valid alerts before updating the LCD.
 void loop() {
   uint32_t now = millis();
-  if (buzzerUntil && (int32_t)(now - buzzerUntil) >= 0) {
+  if (buzzerActive && (int32_t)(now - buzzerUntil) >= 0) {
     digitalWrite(BUZZER_PIN, LOW);
-    buzzerUntil = 0;
+    buzzerActive = false;
   }
   serviceDisplay(now);
   serviceCommand();
@@ -188,8 +200,10 @@ void loop() {
   uint32_t displayStarted = millis();
   lcdPageAt = displayStarted + LCD_PAGE_MS;
   lcdUntil = displayStarted + LCD_HOLD_MS;
+  lcdActive = true;
   digitalWrite(BUZZER_PIN, HIGH);
   buzzerUntil = millis() + (zone == 0 ? BUZZER_CAL_MS : BUZZER_ALERT_MS);
+  buzzerActive = true;
   Serial.print(millis());
   Serial.print(',');
   if (zone == 0) {
@@ -201,18 +215,18 @@ void loop() {
   Serial.print(',');
   Serial.print(seq);
   Serial.print(',');
-  if (id < 10) {
+  if (id < DECIMAL_BASE) {
     Serial.print('0');
   }
   Serial.print(id);
   Serial.print(',');
   Serial.print(rssi);
   Serial.print(',');
-  Serial.print((float)snrQuarter / 4.0f, 2);
+  Serial.print((float)snrQuarter / SNR_QUARTERS_PER_DB, SNR_DECIMAL_PLACES);
   Serial.print(',');
   Serial.print(duplicate ? 1 : 0);
   Serial.print(',');
-  Serial.print(displayUs / 1000UL);
+  Serial.print(displayUs / MILLISECONDS_PER_SECOND);
   Serial.print('.');
-  Serial.println((displayUs % 1000UL) / 100UL);
+  Serial.println((displayUs % MILLISECONDS_PER_SECOND) / DECIMAL_HUNDREDS);
 }

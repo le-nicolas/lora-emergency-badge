@@ -10,7 +10,7 @@ void setup() {
     Wire.beginTransmission(a);
     if (Wire.endTransmission() == 0) {
       Serial.print(F("# I2C 0x"));
-      if (a < 16) {
+      if (a < HEX_DIGITS_PER_BYTE) {
         Serial.print('0');
       }
       Serial.println(a, HEX);
