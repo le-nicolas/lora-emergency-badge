@@ -16,12 +16,12 @@ static_assert(EEPROM_LOG_ADDR+EEPROM_LOG_RECORDS*EEPROM_RECORD_BYTES<=EEPROM_TOT
 StoreHeader store;uint8_t logCount=0,logHead=0;uint8_t modeTest=0,zone=1;uint32_t clockSetAt=0,clockSetSeconds=0;
 enum RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE, CAL_GAP, WALK_GAP };RunState state=IDLE;
 uint32_t t0=0,ackDeadline=0,scheduledStart=0;uint16_t activeSeq=0,latency=0,zoneZeroSeq=0;uint8_t activeZone=1;int16_t lastRssi=0;int8_t lastSnrQuarter=0;bool received=false,onTime=false;uint8_t blockDone=0,calRemaining=0;uint32_t intervalMs=TEST_INTERVAL_MS;bool calMode=false,walkMode=false,testBlockActive=false;
-char commandLine[SERIAL_LINE_BYTES];uint8_t commandLength=0;bool buttonRawLast=false,buttonStable=false,pressActive=false,longHandled=false;uint32_t rawEdgeAt=0,stableSince=0,pressStarted=0,firstEdgeMicros=0,pressToTx=0;bool pressEdgePending=false;
+char commandLine[SERIAL_LINE_BYTES];uint8_t commandLength=0;bool buttonRawLast=false,buttonStable=false,pressActive=false,longHandled=false,pressSuppressed=false;uint32_t rawEdgeAt=0,pressStarted=0,firstEdgeMicros=0,pressToTx=0;bool pressEdgePending=false;
 uint32_t ledPulseUntil=0,heartbeatAt=0,ledSolidUntil=0;uint8_t errorBlinks=0,zoneBlinks=0;uint32_t blinkAt=0;bool ledPhase=false;
 
 uint8_t checksum(){uint8_t c=0;const uint8_t *p=(const uint8_t*)&store;for(uint8_t i=0;i<sizeof(StoreHeader)-1;i++)c^=p[i];return c;}
-void saveHeader(){store.magic=EEPROM_MAGIC_VALUE;store.version=1;store.checksum=checksum();for(uint8_t i=0;i<sizeof(StoreHeader);i++)EEPROM.update(i,((uint8_t*)&store)[i]);}
-void loadStore(){for(uint8_t i=0;i<sizeof(StoreHeader);i++)((uint8_t*)&store)[i]=EEPROM.read(i);if(store.magic!=EEPROM_MAGIC_VALUE||store.version!=1||store.checksum!=checksum()){memset(&store,0,sizeof store);store.magic=EEPROM_MAGIC_VALUE;store.version=1;store.zone=1;saveHeader();}zone=store.zone;if(zone<1||zone>3)zone=1;logHead=store.head%EEPROM_LOG_RECORDS;logCount=store.count>EEPROM_LOG_RECORDS?0:store.count;}
+void saveHeader(){store.magic=EEPROM_MAGIC_VALUE;store.version=EEPROM_FORMAT_VERSION;store.checksum=checksum();for(uint8_t i=0;i<sizeof(StoreHeader);i++)EEPROM.update(EEPROM_MAGIC_ADDR+i,((uint8_t*)&store)[i]);}
+void loadStore(){for(uint8_t i=0;i<sizeof(StoreHeader);i++)((uint8_t*)&store)[i]=EEPROM.read(EEPROM_MAGIC_ADDR+i);if(store.magic!=EEPROM_MAGIC_VALUE||store.version!=EEPROM_FORMAT_VERSION||store.checksum!=checksum()){memset(&store,0,sizeof store);store.magic=EEPROM_MAGIC_VALUE;store.version=EEPROM_FORMAT_VERSION;store.zone=FIRST_REAL_ZONE;saveHeader();}zone=store.zone;if(zone<FIRST_REAL_ZONE||zone>LAST_REAL_ZONE)zone=FIRST_REAL_ZONE;logHead=store.head%EEPROM_LOG_RECORDS;logCount=store.count>EEPROM_LOG_RECORDS?0:store.count;}
 void setLed(bool on){digitalWrite(STATUS_LED_PIN,on?HIGH:LOW);}
 uint32_t clockSeconds(){return (clockSetSeconds+(uint32_t)(millis()-clockSetAt)/1000UL)%SOFTWARE_CLOCK_DAY_SECONDS;}
 long readVcc(){ADMUX=_BV(REFS0)|BANDGAP_MUX;delay(ADC_SETTLE_MS);ADCSRA|=_BV(ADSC);while(bit_is_set(ADCSRA,ADSC)){}uint16_t raw=ADC;return raw?BANDGAP_MV_TIMES_ADC/raw:0;}
@@ -52,20 +52,22 @@ void serviceRadio(){
     uint32_t t1=millis();char data[PACKET_BUFFER_BYTES];uint8_t n=0;
     while(LoRa.available()){int c=LoRa.read();if(n<PACKET_BUFFER_BYTES-1)data[n++]=(char)c;}
     uint16_t ackSeq;bool valid=Protocol::parseAck(data,n,ackSeq)&&ackSeq==activeSeq;
-    if(valid){
+    if(valid&&(uint32_t)(t1-t0)<=ACK_TIMEOUT_MS){
       lastRssi=(int16_t)LoRa.packetRssi();lastSnrQuarter=(int8_t)(LoRa.packetSnr()*4.0f);finishTrial(true,t1);state=IDLE;ledPulseUntil=millis()+ACK_BLINK_MS;
       if(testBlockActive){blockDone++;if(blockDone>=TEST_TRIALS){testBlockActive=false;state=BLOCK_DONE;ledSolidUntil=millis()+BLOCK_DONE_MS;setLed(true);}else{state=TEST_GAP;scheduledStart+=TEST_INTERVAL_MS;}}
       else if(calMode&&calRemaining>0){calRemaining--;if(calRemaining==0){calMode=false;state=IDLE;}else{state=CAL_GAP;scheduledStart+=intervalMs;}}
       else if(walkMode){state=WALK_GAP;scheduledStart+=WALK_INTERVAL_MS;}
+      return;
     }
-  }else if((uint32_t)(millis()-ackDeadline)<0x80000000UL){
+  }
+  if((uint32_t)(millis()-ackDeadline)<0x80000000UL){
     uint32_t timeoutAt=millis();finishTrial(false,timeoutAt);state=IDLE;errorBlinks=3;blinkAt=millis();
     if(testBlockActive){blockDone++;if(blockDone>=TEST_TRIALS){testBlockActive=false;state=BLOCK_DONE;ledSolidUntil=millis()+BLOCK_DONE_MS;setLed(true);}else{state=TEST_GAP;scheduledStart+=TEST_INTERVAL_MS;}}
     else if(calMode&&calRemaining){calRemaining--;if(calRemaining){state=CAL_GAP;scheduledStart+=intervalMs;}else calMode=false;}
     else if(walkMode){state=WALK_GAP;scheduledStart+=WALK_INTERVAL_MS;}
   }
 }
-void reportStatus(){Serial.print(F("# STATUS mode="));Serial.print(modeTest?F("TEST"):F("MANUAL"));Serial.print(F(" zone="));Serial.print(zone);for(uint8_t z=1;z<=3;z++){Serial.print(F(" z"));Serial.print(z);Serial.print(F(" sent="));Serial.print(store.sent[z]);Serial.print(F(" recv="));Serial.print(store.received[z]);}Serial.print(F(" battery_v="));printVolts(batteryMv());char tm[9];Protocol::formatTime(tm,clockSeconds());Serial.print(F(" time="));Serial.print(tm);Serial.print(F(" free_ram="));Serial.println(freeRam());}
+void reportStatus(){Serial.print(F("# STATUS mode="));Serial.print(modeTest?F("TEST"):F("MANUAL"));Serial.print(F(" zone="));Serial.print(zone);for(uint8_t z=FIRST_REAL_ZONE;z<=LAST_REAL_ZONE;z++){Serial.print(F(" z"));Serial.print(z);Serial.print(F(" sent="));Serial.print(store.sent[z]);Serial.print(F(" recv="));Serial.print(store.received[z]);}Serial.print(F(" battery_v="));printVolts(batteryMv());char tm[TIME_TEXT_BYTES];Protocol::formatTime(tm,clockSeconds());Serial.print(F(" time="));Serial.print(tm);Serial.print(F(" free_ram="));Serial.println(freeRam());}
 void handleCommand(char *line){
   char *cursor=line;char *cmd=nextToken(&cursor);if(!cmd)return;
   if(commandIs(cmd,PSTR("STATUS")))reportStatus();
@@ -82,8 +84,8 @@ void handleCommand(char *line){
   else Serial.println(F("# unknown command"));
 }
 void serviceSerial(){while(Serial.available()){char c=(char)Serial.read();if(c=='\r')continue;if(c=='\n'){commandLine[commandLength]='\0';handleCommand(commandLine);commandLength=0;}else if(commandLength<SERIAL_LINE_BYTES-1)commandLine[commandLength++]=c;}}
-void serviceButton(){bool raw=digitalRead(BUTTON_PIN)==LOW;uint32_t now=millis();if(raw!=buttonRawLast){buttonRawLast=raw;rawEdgeAt=now;if(raw){firstEdgeMicros=micros();pressEdgePending=true;setLed(true);}}
-  if(raw!=buttonStable&&(uint32_t)(now-rawEdgeAt)>=DEBOUNCE_MS){buttonStable=raw;if(buttonStable){pressActive=true;pressStarted=now;longHandled=false;}else if(pressActive){uint32_t duration=now-pressStarted;pressActive=false;if(longHandled){return;}if(duration<LONG_PRESS_MS){if(state==WAIT_ACK)return;if(state==TEST_GAP){testBlockActive=false;state=IDLE;Serial.println(F("# TEST aborted"));return;}if(walkMode){walkMode=false;state=IDLE;Serial.println(F("# WALK stopped"));return;}if(state==IDLE&&!modeTest)beginTrial(zone,true);else if(state==IDLE&&modeTest){testBlockActive=true;blockDone=0;scheduledStart=now;state=TEST_GAP;}}}}
+void serviceButton(){bool raw=digitalRead(BUTTON_PIN)==LOW;uint32_t now=millis();if(raw!=buttonRawLast){buttonRawLast=raw;rawEdgeAt=now;if(raw){firstEdgeMicros=micros();pressEdgePending=true;pressSuppressed=pressSuppressed||state==WAIT_ACK;setLed(true);}}
+  if(raw!=buttonStable&&(uint32_t)(now-rawEdgeAt)>=DEBOUNCE_MS){buttonStable=raw;if(buttonStable){pressActive=true;pressStarted=now;longHandled=false;}else if(pressActive){uint32_t duration=now-pressStarted;pressActive=false;if(pressSuppressed){pressSuppressed=false;longHandled=false;return;}if(longHandled){return;}if(duration<LONG_PRESS_MS){if(state==WAIT_ACK)return;if(state==TEST_GAP){testBlockActive=false;state=IDLE;Serial.println(F("# TEST aborted"));return;}if(walkMode){walkMode=false;state=IDLE;Serial.println(F("# WALK stopped"));return;}if(state==IDLE&&!modeTest)beginTrial(zone,true);else if(state==IDLE&&modeTest){testBlockActive=true;blockDone=0;scheduledStart=now;state=TEST_GAP;}}}}
   if(pressActive&&!longHandled&&(uint32_t)(now-pressStarted)>=LONG_PRESS_MS){longHandled=true;if(state==WAIT_ACK)return;zone=zone>=3?1:zone+1;store.zone=zone;saveHeader();ledZoneCount(zone);}}
 void serviceLed(){uint32_t now=millis();if(ledSolidUntil&&(int32_t)(now-ledSolidUntil)<0){setLed(true);return;}if(ledSolidUntil){ledSolidUntil=0;setLed(false);}if(errorBlinks){if((uint32_t)(now-blinkAt)>=ERROR_BLINK_INTERVAL_MS){blinkAt=now;ledPhase=!ledPhase;setLed(ledPhase);if(!ledPhase&&--errorBlinks==0)setLed(false);}return;}if(zoneBlinks){if((uint32_t)(now-blinkAt)>=ZONE_BLINK_INTERVAL_MS){blinkAt=now;ledPhase=!ledPhase;setLed(ledPhase);if(!ledPhase&&--zoneBlinks==0)setLed(false);}return;}if(ledPulseUntil){if((int32_t)(now-ledPulseUntil)<0){setLed(true);return;}ledPulseUntil=0;setLed(false);}if(buttonRawLast){setLed(true);return;}if((uint32_t)(now-heartbeatAt)>=LED_HEARTBEAT_MS){heartbeatAt=now;ledPulseUntil=now+LED_PULSE_MS;setLed(true);return;}setLed(false);}
 void setup(){pinMode(BUTTON_PIN,INPUT_PULLUP);pinMode(STATUS_LED_PIN,OUTPUT);Serial.begin(SERIAL_BAUD);delay(BOOT_SETTLE_MS);bool held=digitalRead(BUTTON_PIN)==LOW;modeTest=held?1:0;buttonRawLast=held;buttonStable=held;loadStore();Serial.println(F("# Antenna must be attached before power-up"));printHeader();if(!radioBegin()){Serial.println(F("# LoRa begin failed"));while(true){digitalWrite(STATUS_LED_PIN,HIGH);delay(LED_PULSE_MS);digitalWrite(STATUS_LED_PIN,LOW);delay(LED_PULSE_MS);}}

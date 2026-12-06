@@ -1,6 +1,6 @@
 #ifndef CONFIG_H
 #define CONFIG_H
-#include <Arduino.h>
+#include <stdint.h>
 
 static const uint8_t BUTTON_PIN = 2;
 static const uint8_t LORA_DIO0_PIN = 3;
@@ -11,9 +11,9 @@ static const uint8_t LORA_NSS_PIN = 10;
 static const uint8_t LORA_MISO_PIN = 12;
 static const uint8_t LORA_MOSI_PIN = 11;
 static const uint8_t LORA_SCK_PIN = 13;
-static const uint8_t I2C_SDA_PIN = A4;
-static const uint8_t I2C_SCL_PIN = A5;
-static const uint8_t BATTERY_PIN = A0;
+static const uint8_t I2C_SDA_PIN = 18;
+static const uint8_t I2C_SCL_PIN = 19;
+static const uint8_t BATTERY_PIN = 14;
 static const uint8_t LCD_I2C_ADDR = 0x27;
 static const uint8_t LCD_COLUMNS = 16;
 static const uint8_t LCD_ROWS = 2;
@@ -30,6 +30,8 @@ static const uint8_t CAL_ZONE = 0;
 static const uint8_t FIRST_REAL_ZONE = 1;
 static const uint8_t LAST_REAL_ZONE = 3;
 static const uint8_t MAX_TRIALS = 250;
+static const uint8_t MIN_TRIAL_NUMBER = 1;
+static const uint8_t MAX_DEVICE_ID = 99;
 static const uint8_t TEST_TRIALS = 25;
 static const uint32_t TEST_INTERVAL_MS = 30000UL;
 static const uint32_t ACK_TIMEOUT_MS = 5000UL;
@@ -43,6 +45,16 @@ static const uint32_t ACK_BLINK_MS = 500UL;
 static const uint32_t ERROR_BLINK_INTERVAL_MS = 100UL;
 static const uint32_t ZONE_BLINK_INTERVAL_MS = 150UL;
 static const uint16_t ADC_SETTLE_MS = 2U;
+static const uint16_t MILLISECONDS_PER_SECOND = 1000U;
+static const uint16_t DECIMAL_BASE = 10U;
+static const uint8_t SNR_QUARTERS_PER_DB = 4U;
+static const uint8_t SNR_DECIMAL_PLACES = 2U;
+static const uint8_t LATENCY_DECIMAL_PLACES = 3U;
+static const uint8_t DECIMAL_HUNDREDS = 100U;
+static const uint8_t HOURS_PER_DAY = 24U;
+static const uint8_t TIME_TEXT_BYTES = 9U;
+static const uint32_t SECONDS_PER_HOUR = 3600UL;
+static const uint8_t SECONDS_PER_MINUTE = 60U;
 static const uint32_t BANDGAP_MV_TIMES_ADC = 1125300UL;
 static const uint16_t LCD_BUZZER_ON_MS = 200U;
 static const uint32_t LCD_BUZZER_PERIOD_MS = 2000UL;
@@ -67,6 +79,7 @@ static const uint16_t BATTERY_DIVIDER_MIN_MV = 100U;
 static const uint16_t ADC_MAX_COUNT = 1023U;
 static const uint16_t EEPROM_MAGIC_ADDR = 0;
 static const uint8_t EEPROM_MAGIC_VALUE = 0xB7;
+static const uint8_t EEPROM_FORMAT_VERSION = 1;
 static const uint16_t EEPROM_ZONE_ADDR = 1;
 static const uint16_t EEPROM_SENT_ADDR = 2;
 static const uint16_t EEPROM_RECEIVED_ADDR = 6;
