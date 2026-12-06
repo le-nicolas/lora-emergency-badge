@@ -19,7 +19,7 @@ void serviceCommand(){while(Serial.available()){char c=(char)Serial.read();if(c=
 void loop(){uint32_t now=millis();if(buzzerUntil&&(int32_t)(now-buzzerUntil)>=0){digitalWrite(BUZZER_PIN,LOW);buzzerUntil=0;}if(lcdUntil&&(int32_t)(now-lcdUntil)>=0){writeReady();lcdUntil=0;}serviceCommand();
   int packetSize=LoRa.parsePacket();if(packetSize==0)return;uint32_t tRx=micros();char incoming[PACKET_BUFFER_BYTES];uint8_t length=0;while(LoRa.available()){int c=LoRa.read();if(length<PACKET_BUFFER_BYTES-1)incoming[length++]=(char)c;}incoming[length]='\0';int16_t rssi=(int16_t)LoRa.packetRssi();int8_t snrQuarter=(int8_t)(LoRa.packetSnr()*4.0f);uint8_t zone,id;uint16_t seq;
   if(!Protocol::parseAlert(incoming,length,zone,id,seq)){badPackets++;return;}
-  char ack[PACKET_ACK_BYTES+1];Protocol::buildAck(ack,sizeof ack,seq);LoRa.beginPacket();LoRa.print(ack);LoRa.endPacket();
+  char ack[PACKET_ACK_BYTES+TEXT_TERMINATOR_BYTES];Protocol::buildAck(ack,sizeof ack,seq);LoRa.beginPacket();LoRa.print(ack);LoRa.endPacket();
   bool duplicate=previousValid[zone]&&previousId[zone]==id&&previousSeq[zone]==seq;previousValid[zone]=true;previousId[zone]=id;previousSeq[zone]=seq;zoneCount[zone]++;
   lcd.clear();lcd.setCursor(0,0);lcd.print(F("Alert Received!"));lcd.setCursor(0,1);lcd.print(F("ID:"));if(id<10)lcd.print('0');lcd.print(id);lcd.print(' ');if(zone==0)lcd.print(F("CAL"));else{lcd.print('Z');lcd.print(zone);}lcd.print(F(" #"));if(seq<100)lcd.print('0');if(seq<10)lcd.print('0');lcd.print(seq);uint32_t displayUs=(uint32_t)(micros()-tRx);lcdUntil=millis()+LCD_HOLD_MS;
   digitalWrite(BUZZER_PIN,HIGH);buzzerUntil=millis()+(zone==0?BUZZER_CAL_MS:BUZZER_ALERT_MS);

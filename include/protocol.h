@@ -6,7 +6,7 @@
 
 namespace Protocol {
 inline bool buildAlert(char *out, size_t cap, uint8_t zone, uint8_t id, uint16_t seq) {
-  if (!out || cap < PACKET_ALERT_BYTES+1 || zone > LAST_REAL_ZONE || id > MAX_DEVICE_ID || seq < MIN_TRIAL_NUMBER || seq > MAX_TRIALS) return false;
+  if (!out || cap < PACKET_ALERT_BYTES+TEXT_TERMINATOR_BYTES || zone > LAST_REAL_ZONE || id > MAX_DEVICE_ID || seq < MIN_TRIAL_NUMBER || seq > MAX_TRIALS) return false;
   out[0]='T'; out[1]='E'; out[2]='S'; out[3]='T'; out[4]='|'; out[5]='Z'; out[6]=char('0'+zone);
   out[7]='|'; out[8]='I'; out[9]='D'; out[10]=char('0'+id/10); out[11]=char('0'+id%10);
   out[12]='|'; out[13]='#'; out[14]=char('0'+seq/100); out[15]=char('0'+(seq/10)%10); out[16]=char('0'+seq%10); out[17]='\0'; return true;
@@ -19,7 +19,7 @@ inline bool parseAlert(const char *s, size_t n, uint8_t &zone, uint8_t &id, uint
   zone=(uint8_t)(s[6]-'0'); id=(uint8_t)((s[10]-'0')*10+s[11]-'0'); seq=parsed; return true;
 }
 inline bool buildAck(char *out, size_t cap, uint16_t seq) {
-  if (!out || cap < PACKET_ACK_BYTES+1 || seq < MIN_TRIAL_NUMBER || seq > MAX_TRIALS) return false;
+  if (!out || cap < PACKET_ACK_BYTES+TEXT_TERMINATOR_BYTES || seq < MIN_TRIAL_NUMBER || seq > MAX_TRIALS) return false;
   out[0]='A';out[1]='C';out[2]='K';out[3]='|';out[4]='#';out[5]=char('0'+seq/100);out[6]=char('0'+(seq/10)%10);out[7]=char('0'+seq%10);out[8]='\0';return true;
 }
 inline bool parseAck(const char *s, size_t n, uint16_t &seq) {
