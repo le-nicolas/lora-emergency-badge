@@ -116,7 +116,7 @@ The data format is a **USB serial CSV log, plus an EEPROM backup of the last 80 
 
 Each EEPROM record is 12 bytes: zone (1), trial (1), time-of-day seconds (3), latency milliseconds (2; `0xFFFF` means missing), received/on-time flags (1), RSSI dBm (signed 16-bit, 2), SNR quarter-dB (signed 8-bit, 1), and one reserved byte. The 14-byte packed header stores magic/version, current zone, four sent and received counters, log head/count, and XOR checksum; the 16-byte header allocation plus 80 records uses 976 of 1024 EEPROM bytes. Record append occurs after its live CSV row is written.
 
-The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. It transmits the ACK before touching the LCD, buzzer, or serial output. `RxToDisplay_ms` is measured from the first `parsePacket()` return with a packet to completion of the LCD update. It therefore includes the ACK airtime.
+The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. It transmits the ACK before touching the LCD, buzzer, or serial output. After a valid alert, LCD page 1 immediately shows `Alert Received!` and the alert identity; page 2 shows `RSSI: ... dBm` and `SNR: ... dB`. The pages alternate every `LCD_PAGE_MS` (3000 ms) for `LCD_HOLD_MS` (12000 ms), then return to `Gateway Ready` / `Waiting Alert`. A new valid alert restarts page 1. `RxToDisplay_ms` measures only completion of the page 1 update, from the first `parsePacket()` return with a packet; it includes the ACK airtime.
 
 On the badge, `PressToTx_ms` is the time from the first detected button edge, before debounce, to immediately before `LoRa.beginPacket()`. It is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`.
 
@@ -142,19 +142,21 @@ Final compile command:
 python -m platformio run -e badge -e badge_oldboot -e gateway -e gateway_oldboot -e bringup_i2c -e bringup_lcd_buzzer -e bringup_badge_io -e bringup_radio_tx -e bringup_radio_rx
 ```
 
-Result: all nine environments succeeded. PlatformIO reported these RAM and program sizes:
+Result: all nine environments succeeded both before and after the source reformat. RAM and flash/program sizes were unchanged:
 
-| Environment | RAM bytes | Flash/program bytes |
+| Environment | Before RAM / flash | After RAM / flash |
 |---|---:|---:|
-| `badge` | 414 | 13,454 |
-| `badge_oldboot` | 414 | 13,454 |
-| `gateway` | 604 | 9,858 |
-| `gateway_oldboot` | 604 | 9,858 |
-| `bringup_i2c` | 404 | 3,700 |
-| `bringup_lcd_buzzer` | 255 | 3,396 |
-| `bringup_badge_io` | 204 | 4,174 |
-| `bringup_radio_tx` | 322 | 5,976 |
-| `bringup_radio_rx` | 312 | 5,752 |
+| `badge` | 414 / 13,532 | 414 / 13,532 |
+| `badge_oldboot` | 414 / 13,532 | 414 / 13,532 |
+| `gateway` | 626 / 10,958 | 626 / 10,958 |
+| `gateway_oldboot` | 626 / 10,958 | 626 / 10,958 |
+| `bringup_i2c` | 404 / 3,700 | 404 / 3,700 |
+| `bringup_lcd_buzzer` | 255 / 3,396 | 255 / 3,396 |
+| `bringup_badge_io` | 204 / 4,174 | 204 / 4,174 |
+| `bringup_radio_tx` | 322 / 5,976 | 322 / 5,976 |
+| `bringup_radio_rx` | 312 / 5,752 | 312 / 5,752 |
+
+All C++ source and header files were reformatted with one statement per line, braces on control-flow blocks, lines under 100 characters, and a short comment on each function. The format-only pass did not change measured RAM or flash usage.
 
 The protocol test source was written, but could not be compiled or run in this Windows environment: `g++ -std=c++11 test/host_test_protocol.cpp -o test/host_test_protocol.exe`, `clang++ -std=c++11 test/host_test_protocol.cpp -o test/host_test_protocol.exe`, and `cl /EHsc test/host_test_protocol.cpp /Fe:test/host_test_protocol.exe` each failed because that compiler command is not installed/on PATH. No radio, LCD, buzzer, button, battery, or timing behavior has been hardware-tested.
 
