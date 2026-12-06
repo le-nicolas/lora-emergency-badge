@@ -114,6 +114,8 @@ At 57600 baud, send one uppercase command per line:
 
 The data format is a **USB serial CSV log, plus an EEPROM backup of the last 80 rows**. The badge emits the header `Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms`. Every diagnostic line starts with `#`; CSV header and data rows are unprefixed. Latency is formatted from integer milliseconds to three decimal seconds. SNR is formatted from quarter-dB steps to two decimals. Missing values are `-`.
 
+Each EEPROM record is 12 bytes: zone (1), trial (1), time-of-day seconds (3), latency milliseconds (2; `0xFFFF` means missing), received/on-time flags (1), RSSI dBm (signed 16-bit, 2), SNR quarter-dB (signed 8-bit, 1), and one reserved byte. The 14-byte packed header stores magic/version, current zone, four sent and received counters, log head/count, and XOR checksum; the 16-byte header allocation plus 80 records uses 976 of 1024 EEPROM bytes. Record append occurs after its live CSV row is written.
+
 The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. It transmits the ACK before touching the LCD, buzzer, or serial output. `RxToDisplay_ms` is measured from the first `parsePacket()` return with a packet to completion of the LCD update. It therefore includes the ACK airtime.
 
 On the badge, `PressToTx_ms` is the time from the first detected button edge, before debounce, to immediately before `LoRa.beginPacket()`. It is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`.
