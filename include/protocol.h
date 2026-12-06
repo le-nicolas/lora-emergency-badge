@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <initializer_list>
 
 #ifdef ARDUINO
 #include <SPI.h>
@@ -25,8 +26,8 @@ inline bool buildAck(char* out, size_t capacity, uint16_t seq) {
 }
 inline bool parseAlert(const char* in, size_t len, Alert& out) {
   if (!in || len != 17 || memcmp(in,"TEST|Z",6) || in[7]!='|' || memcmp(in+8,"ID",2) || in[12]!='|' || in[13]!='#') return false;
-  for (size_t i : {size_t(6),size_t(9),size_t(10),size_t(14),size_t(15),size_t(16)}) if (in[i]<'0'||in[i]>'9') return false;
-  const unsigned zone=in[6]-'0', id=(in[9]-'0')*10+(in[10]-'0'), seq=(in[14]-'0')*100+(in[15]-'0')*10+in[16]-'0';
+  for (size_t i : {size_t(6),size_t(10),size_t(11),size_t(14),size_t(15),size_t(16)}) if (in[i]<'0'||in[i]>'9') return false;
+  const unsigned zone=in[6]-'0', id=(in[10]-'0')*10+(in[11]-'0'), seq=(in[14]-'0')*100+(in[15]-'0')*10+in[16]-'0';
   if (zone>3 || seq<1 || seq>250) return false;
   out={static_cast<uint8_t>(zone),static_cast<uint8_t>(id),static_cast<uint16_t>(seq)}; return true;
 }
