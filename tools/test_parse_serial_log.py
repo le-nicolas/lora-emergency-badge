@@ -1,0 +1,131 @@
+"""Host tests for the Nano serial capture parser."""
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+SCRIPT = ROOT / "parse_serial_log.py"
+FIXTURES = ROOT / "fixtures"
+
+
+class ParseSerialLogTests(unittest.TestCase):
+    """Exercise each parser mode against captured-format fixture lines."""
+
+    def invoke(self, *args):
+        """Run the command-line tool and return output, error, and exit status."""
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *map(str, args)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+    def test_cal_selects_last_complete_run_and_can_select_earlier(self):
+        """CAL parsing honors run boundaries and retains dash placeholders."""
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "timer.csv"
+            result = self.invoke("timer", FIXTURES / "cal_capture.txt", "-o", output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with output.open(newline="", encoding="utf-8") as source:
+                rows = list(csv.reader(source))
+            self.assertEqual(
+                rows[0],
+                [
+                    "Trial",
+                    "StartMs",
+                    "EndMs",
+                    "Latency_s",
+                    "Received",
+                    "RSSI_dBm",
+                    "SNR_dB",
+                ],
+            )
+            self.assertEqual(rows[1], ["1", "7000", "10000", "3.000", "1", "-90", "-0.50"])
+            earlier = self.invoke("close", FIXTURES / "cal_capture.txt", "--run", "1", "-o", output)
+            self.assertEqual(earlier.returncode, 0, earlier.stderr)
+            with output.open(newline="", encoding="utf-8") as source:
+                rows = list(csv.reader(source))
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(rows[2][3:], ["-", "0", "-", "-"])
+
+    def test_walk_empty_metrics_on_failure_and_counts_truncated_row(self):
+        """WALK failure rows blank signal metrics and malformed lines are skipped."""
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "walk.csv"
+            result = self.invoke(
+                "walk", "--manifest", FIXTURES / "walk_manifest.csv", "-o", output
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("rows skipped: 1", result.stderr)
+            with output.open(newline="", encoding="utf-8") as source:
+                rows = list(csv.reader(source))
+            self.assertEqual(rows[1], ["Clear", "1", "1.0", "1000", "-97", "2.25", "1"])
+            self.assertEqual(rows[2], ["Clear", "1", "1.0", "3000", "", "", "0"])
+
+    def test_press_joins_by_zone_trial_and_reports_unmatched(self):
+        """Press rows are unioned by key and absent measurements are empty."""
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "press.csv"
+            result = self.invoke(
+                "press",
+                FIXTURES / "press_badge.txt",
+                FIXTURES / "press_gateway.txt",
+                "-o",
+                output,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("unmatched badge trial: Zone 2, Trial 2", result.stderr)
+            self.assertIn("unmatched gateway trial: Zone 2, Trial 3", result.stderr)
+            with output.open(newline="", encoding="utf-8") as source:
+                rows = list(csv.reader(source))
+            self.assertEqual(rows[1], ["2", "1", "12.3", "48.2"])
+            self.assertEqual(rows[2], ["2", "2", "15.0", ""])
+            self.assertEqual(rows[3], ["2", "3", "", "49.1"])
+
+    def test_status_prints_last_match_in_each_file_unchanged(self):
+        """STATUS mode preserves the latest raw line from each input."""
+        result = self.invoke("status", FIXTURES / "press_badge.txt", FIXTURES / "press_gateway.txt")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].endswith("time=00:00:03 free_ram=800"))
+        self.assertEqual(lines[1], "# STATUS bad=0 z0=0 z1=0 z2=2 z3=0")
+
+    def test_crlf_and_utf8_bom(self):
+        """The input reader accepts CRLF and a UTF-8 BOM."""
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "result.csv"
+            result = self.invoke("timer", FIXTURES / "cal_crlf.txt", "-o", output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_no_matching_rows_returns_two(self):
+        """A capture with no rows reports no data and returns status two."""
+        with tempfile.TemporaryDirectory() as temporary:
+            capture = Path(temporary) / "empty.txt"
+            capture.write_text("# nothing here\n", encoding="utf-8")
+            output = Path(temporary) / "empty.csv"
+            result = self.invoke("timer", capture, "-o", output)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("no complete CAL run found", result.stderr)
+            with output.open(newline="", encoding="utf-8") as source:
+                self.assertEqual(
+                    next(csv.reader(source)),
+                    [
+                        "Trial",
+                        "StartMs",
+                        "EndMs",
+                        "Latency_s",
+                        "Received",
+                        "RSSI_dBm",
+                        "SNR_dB",
+                    ],
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

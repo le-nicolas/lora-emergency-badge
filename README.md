@@ -140,6 +140,31 @@ Estimate end-to-end time as **PressToTx + alert airtime + RxToDisplay**. Alert a
 4. **Close-range check:** place the units close together with antennas attached, then perform 25 MANUAL presses and check received/on-time counts and latency.
 5. **Battery check:** issue `BATT`; compare its voltage with a multimeter and verify the warning threshold with a safe, controlled supply.
 
+## Calibration tools
+
+Save the serial monitor output to a text file with your terminal's save-log feature (for example, PuTTY or Tera Term), or use PlatformIO's `log2file` monitor filter. Captures may contain both badge and gateway output. Run these commands from the project folder in PowerShell:
+
+```powershell
+python tools/parse_serial_log.py timer badge_cal.txt -o out/timer_check.csv
+python tools/parse_serial_log.py close badge_cal.txt -o out/close_range.csv
+python tools/parse_serial_log.py walk --manifest walk_manifest.csv -o out/walk_raw.csv
+python tools/parse_serial_log.py press badge.txt gateway.txt -o out/press_display.csv
+python tools/parse_serial_log.py status badge.txt gateway.txt
+```
+
+The `walk_manifest.csv` columns are `file,condition,step,distance_m`; each file is one step and `condition` is `Clear` or `Wall`. Timer and close modes use the last complete-looking `CAL` run by default; `--run N` selects a run by its order in the capture. The firmware does not print an explicit CAL run-end marker, so completeness can only be judged from the header and whether the parsed rows are well formed. Malformed rows are skipped and counted.
+
+Paste each generated CSV's **data rows without its header row** into the matching workbook raw-data area:
+
+| CSV | Workbook sheet and starting cell |
+|---|---|
+| `timer_check.csv` | `Timer_Check` A7 |
+| `close_range.csv` | `Close_Range` A7 |
+| `walk_raw.csv` | `Walk_Raw` A7 |
+| `press_display.csv` | `Press_Display` A7 |
+
+The parser uses only Python 3's standard library. It writes UTF-8 CSV without a BOM and reports skipped malformed rows and unmatched press trials to standard error. It parses saved text captures; it does not verify radio or hardware behavior.
+
 ## Press-to-display bench procedure
 
 At close range, record 25 MANUAL presses and the associated badge and gateway rows. Record one slow-motion phone video that shows the badge LED and gateway LCD change together. Compare the video interval with `PressToTx_ms + about 51 ms alert airtime + RxToDisplay_ms`. The video is a visual cross-check; the 51 ms term remains calculated, not measured.

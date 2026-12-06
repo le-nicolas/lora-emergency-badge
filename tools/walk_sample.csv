@@ -1,0 +1,3 @@
+Condition,Step,Distance_m,Uptime_ms,RSSI_dBm,SNR_dB,OK
+Clear,1,1.0,1000,-97,2.25,1
+Clear,1,1.0,3000,,,0

@@ -1,0 +1,2 @@
+Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB
+1,7000,10000,3.000,1,-90,-0.50

@@ -1,0 +1,7 @@
+# Antenna must be attached before power-up
+CAL,Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB
+CAL,1,1000,1912,0.912,1,-97,2.25
+CAL,2,2000,5000,-,0,-,-
+# another calibration run
+CAL,Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB
+CAL,1,7000,10000,3.000,1,-90,-0.50

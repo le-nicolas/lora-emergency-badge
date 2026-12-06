@@ -2,3 +2,4 @@
 .vscode/
 test/host_test_protocol.exe
 test/host_test_protocol
+__pycache__/

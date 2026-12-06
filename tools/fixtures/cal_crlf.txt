@@ -1,0 +1,2 @@
+﻿CAL,Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB
+CAL,1,1000,1912,0.912,1,-97,2.25

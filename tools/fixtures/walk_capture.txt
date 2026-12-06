@@ -1,0 +1,3 @@
+WALK,1000,-97,2.25,ok
+WALK,3000,-,-,fail
+WALK,4500,# Antenna must be attached before power-up
