@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <LoRa.h>
+#include <avr/pgmspace.h>
 #include "config.h"
 #include "radio.h"
 #include "protocol.h"
@@ -14,7 +15,7 @@ void setup(){Serial.begin(SERIAL_BAUD);Serial.println(F("# Antenna must be attac
   if(!radioBegin()){Serial.println(F("# LoRa begin failed"));lcd.clear();lcd.setCursor(0,0);lcd.print(F("LoRa begin"));lcd.setCursor(0,1);lcd.print(F("failed"));while(true){}}
   writeReady();
 }
-void serviceCommand(){while(Serial.available()){char c=(char)Serial.read();if(c=='\r')continue;if(c=='\n'){commandLine[commandLength]='\0';if(strcmp(commandLine,"STATUS")==0){Serial.print(F("# STATUS bad="));Serial.print(badPackets);for(uint8_t z=0;z<ZONE_COUNT;z++){Serial.print(F(" z"));Serial.print(z);Serial.print('=');Serial.print(zoneCount[z]);}Serial.println();}else if(strcmp(commandLine,"BUZZ")==0){digitalWrite(BUZZER_PIN,HIGH);buzzerUntil=millis()+BUZZER_ALERT_MS;}commandLength=0;}else if(commandLength<SERIAL_LINE_BYTES-1)commandLine[commandLength++]=c;}}
+void serviceCommand(){while(Serial.available()){char c=(char)Serial.read();if(c=='\r')continue;if(c=='\n'){commandLine[commandLength]='\0';if(strcmp_P(commandLine,PSTR("STATUS"))==0){Serial.print(F("# STATUS bad="));Serial.print(badPackets);for(uint8_t z=0;z<ZONE_COUNT;z++){Serial.print(F(" z"));Serial.print(z);Serial.print('=');Serial.print(zoneCount[z]);}Serial.println();}else if(strcmp_P(commandLine,PSTR("BUZZ"))==0){digitalWrite(BUZZER_PIN,HIGH);buzzerUntil=millis()+BUZZER_ALERT_MS;}commandLength=0;}else if(commandLength<SERIAL_LINE_BYTES-1)commandLine[commandLength++]=c;}}
 void loop(){uint32_t now=millis();if(buzzerUntil&&(int32_t)(now-buzzerUntil)>=0){digitalWrite(BUZZER_PIN,LOW);buzzerUntil=0;}if(lcdUntil&&(int32_t)(now-lcdUntil)>=0){writeReady();lcdUntil=0;}serviceCommand();
   int packetSize=LoRa.parsePacket();if(packetSize==0)return;uint32_t tRx=micros();char incoming[PACKET_BUFFER_BYTES];uint8_t length=0;while(LoRa.available()){int c=LoRa.read();if(length<PACKET_BUFFER_BYTES-1)incoming[length++]=(char)c;}incoming[length]='\0';int16_t rssi=(int16_t)LoRa.packetRssi();int8_t snrQuarter=(int8_t)(LoRa.packetSnr()*4.0f);uint8_t zone,id;uint16_t seq;
   if(!Protocol::parseAlert(incoming,length,zone,id,seq)){badPackets++;return;}
@@ -22,5 +23,5 @@ void loop(){uint32_t now=millis();if(buzzerUntil&&(int32_t)(now-buzzerUntil)>=0)
   bool duplicate=previousValid[zone]&&previousId[zone]==id&&previousSeq[zone]==seq;previousValid[zone]=true;previousId[zone]=id;previousSeq[zone]=seq;zoneCount[zone]++;
   lcd.clear();lcd.setCursor(0,0);lcd.print(F("Alert Received!"));lcd.setCursor(0,1);lcd.print(F("ID:"));if(id<10)lcd.print('0');lcd.print(id);lcd.print(' ');if(zone==0)lcd.print(F("CAL"));else{lcd.print('Z');lcd.print(zone);}lcd.print(F(" #"));if(seq<100)lcd.print('0');if(seq<10)lcd.print('0');lcd.print(seq);lcdUntil=millis()+LCD_HOLD_MS;
   digitalWrite(BUZZER_PIN,HIGH);buzzerUntil=millis()+(zone==0?BUZZER_CAL_MS:BUZZER_ALERT_MS);
-  uint32_t displayMs=(uint32_t)(micros()-tRx)/1000UL;Serial.print(millis());Serial.print(',');if(zone==0)Serial.print(F("Zone 0"));else{Serial.print(F("Zone "));Serial.print(zone);}Serial.print(',');Serial.print(seq);Serial.print(',');if(id<10)Serial.print('0');Serial.print(id);Serial.print(',');Serial.print(rssi);Serial.print(',');Serial.print((float)snrQuarter/4.0f,2);Serial.print(',');Serial.print(duplicate?1:0);Serial.print(',');Serial.println(displayMs);
+  uint32_t displayUs=(uint32_t)(micros()-tRx);Serial.print(millis());Serial.print(',');if(zone==0)Serial.print(F("Zone 0"));else{Serial.print(F("Zone "));Serial.print(zone);}Serial.print(',');Serial.print(seq);Serial.print(',');if(id<10)Serial.print('0');Serial.print(id);Serial.print(',');Serial.print(rssi);Serial.print(',');Serial.print((float)snrQuarter/4.0f,2);Serial.print(',');Serial.print(duplicate?1:0);Serial.print(',');Serial.print(displayUs/1000UL);Serial.print('.');Serial.println((displayUs%1000UL)/100UL);
 }
