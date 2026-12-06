@@ -25,8 +25,8 @@ inline bool parseAck(const char *s, size_t n, uint16_t &seq) {
   if (!s||n!=8||s[0]!='A'||s[1]!='C'||s[2]!='K'||s[3]!='|'||s[4]!='#'||s[5]<'0'||s[5]>'9'||s[6]<'0'||s[6]>'9'||s[7]<'0'||s[7]>'9') return false;
   const uint16_t parsed=(uint16_t)(s[5]-'0')*100U+(uint16_t)(s[6]-'0')*10U+(uint16_t)(s[7]-'0'); if(parsed<1||parsed>250)return false; seq=parsed;return true;
 }
-inline void formatLatency(char *out, uint16_t ms) { const uint16_t sec=ms/1000U, frac=ms%1000U; out[0]=char('0'+(sec/100U)%10U);out[1]=char('0'+(sec/10U)%10U);out[2]=char('0'+sec%10U);out[3]='.';out[4]=char('0'+frac/100U);out[5]=char('0'+(frac/10U)%10U);out[6]=char('0'+frac%10U);out[7]='\0'; }
-inline void formatSnr(char *out, int8_t quarters) { int16_t q=quarters; if(q<0){out[0]='-';q=-q;out++;}else out[0]=' '; const uint8_t whole=(uint8_t)(q/4), rem=(uint8_t)(q%4);out[1]=char('0'+(whole/10)%10);out[2]=char('0'+whole%10);out[3]='.';out[4]=(rem==0?'0':rem==1?'2':rem==2?'5':'7');out[5]=(rem==3?'5':'0');out[6]='\0'; if(out[0]==' ') { for(uint8_t i=0;i<6;i++)out[i]=out[i+1]; } }
+inline void formatLatency(char *out, uint16_t ms) { const uint16_t sec=ms/1000U, frac=ms%1000U; uint8_t i=0; if(sec>=100U)out[i++]=char('0'+sec/100U);if(sec>=10U)out[i++]=char('0'+(sec/10U)%10U);out[i++]=char('0'+sec%10U);out[i++]='.';out[i++]=char('0'+frac/100U);out[i++]=char('0'+(frac/10U)%10U);out[i++]=char('0'+frac%10U);out[i]='\0'; }
+inline void formatSnr(char *out, int8_t quarters) { int16_t q=quarters;uint8_t i=0;if(q<0){out[i++]='-';q=-q;}uint8_t whole=(uint8_t)(q/4),rem=(uint8_t)(q%4);if(whole>=10)out[i++]=char('0'+whole/10);out[i++]=char('0'+whole%10);out[i++]='.';out[i++]=(rem==0?'0':rem==1?'2':rem==2?'5':'7');out[i++]=(rem==3?'5':'0');out[i]='\0'; }
 inline void formatTime(char *out, uint32_t seconds) { seconds%=86400UL; const uint8_t h=(uint8_t)(seconds/3600UL),m=(uint8_t)((seconds/60UL)%60UL),s=(uint8_t)(seconds%60UL);out[0]=char('0'+h/10);out[1]=char('0'+h%10);out[2]=':';out[3]=char('0'+m/10);out[4]=char('0'+m%10);out[5]=':';out[6]=char('0'+s/10);out[7]=char('0'+s%10);out[8]='\0'; }
 }
 #endif
