@@ -32,12 +32,12 @@ void loop() {
   const int packetSize=LoRa.parsePacket();
   if(packetSize) {
     char data[32]; size_t n=0; while(LoRa.available()) { int c=LoRa.read(); if(n+1<sizeof(data)) data[n++]=char(c); } data[n]=0;
-    const int rssi=LoRa.packetRssi(); const float snr=LoRa.packetSnr();
+    const int rssi=LoRa.packetRssi(); const float snr=LoRa.packetSnr(); const uint32_t arrival=millis();
     protocol::Alert a{}; if(!protocol::parseAlert(data,n,a)) { ++badPackets; return; }
     char ack[9]; protocol::buildAck(ack,sizeof(ack),a.seq); LoRa.idle(); LoRa.beginPacket(); LoRa.write((const uint8_t*)ack,8); const bool ackSent=LoRa.endPacket()==1; LoRa.receive();
     const bool dup=prevValid[a.zone]&&prevZone[a.zone]==a.zone&&prevId[a.zone]==a.id&&prevSeq[a.zone]==a.seq;
     prevValid[a.zone]=true; prevZone[a.zone]=a.zone; prevId[a.zone]=a.id; prevSeq[a.zone]=a.seq; ++counts[a.zone];
-    showAlert(a,rssi,snr); buzzerUntil=millis()+(a.zone==0?BUZZER_CAL_MS:BUZZER_REAL_MS); alertAt=millis(); logAlert(now,a,rssi,snr,ackSent,dup);
+    showAlert(a,rssi,snr); buzzerUntil=millis()+(a.zone==0?BUZZER_CAL_MS:BUZZER_REAL_MS); alertAt=millis(); logAlert(arrival,a,rssi,snr,ackSent,dup);
     if(!ackSent) Serial.println("ACK send failed");
   }
   if(alertAt && millis()-alertAt>=OLED_ALERT_MS) { alertAt=0; drawIdle(); }
