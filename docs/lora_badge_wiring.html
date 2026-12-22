@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LoRa Badge Wiring Simulator</title>
+<meta name="claude:search" content="Interactive wiring guide for a LoRa emergency badge made of two Arduino Nano boards with SX1278 radios. Step through the badge and receiver connections one wire group at a time, see pin labels and a wire table, and run a short animated alert. Looks like a circuit schematic or breadboard build guide.">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--fg:#14202b;--mut:#5a6877;--line:#c5ced8;--acc:#0b6bcb;--gnd:#26323d;--soft:#e4e9ee;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10161c;--card:#18212a;--fg:#e6edf3;--mut:#93a1ae;--line:#2d3a46;--acc:#5aa9ff;--gnd:#b9c4cf;--soft:#202b35}}
+:root[data-theme="dark"]{--bg:#10161c;--card:#18212a;--fg:#e6edf3;--mut:#93a1ae;--line:#2d3a46;--acc:#5aa9ff;--gnd:#b9c4cf;--soft:#202b35}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 6px}h3{font-size:15px;margin:0 0 6px}
+.sub{color:var(--mut);margin:0 0 14px;max-width:70ch}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.dots{display:flex;gap:5px;flex-wrap:wrap}
+.dots i{width:22px;height:8px;border-radius:4px;background:var(--line);cursor:pointer}
+.dots i.on{background:var(--acc)}.dots i.done{background:var(--mut)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.scroll{overflow-x:auto}
+svg{display:block;min-width:820px;width:100%;height:auto}
+.nd{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.nt{fill:var(--fg);font-size:12px;font-weight:600}
+.pl{fill:var(--mut);font-size:9.5px}
+.pn{fill:var(--fg)}
+.st{stroke:var(--mut);stroke-width:1.2}
+.sl{fill:var(--mut);font-size:8.5px}
+.wr{fill:none;stroke-width:2.6;stroke-linejoin:round;opacity:.55}
+.wr.cur{stroke-width:3.6;opacity:1;stroke-dasharray:7 5;animation:flow .8s linear infinite}
+.wr.hl{stroke-width:5;opacity:1;stroke-dasharray:none;animation:none}
+@keyframes flow{to{stroke-dashoffset:-12}}
+@media (prefers-reduced-motion:reduce){.wr.cur{animation:none}}
+.jn{fill:var(--fg)}
+.chk{border-left:4px solid var(--acc);background:var(--soft);padding:8px 10px;margin:10px 0;border-radius:0 6px 6px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:5px 4px;border-top:1px solid var(--line);vertical-align:top}
+td.c{width:28px}td.c b{display:block;height:6px;border-radius:3px;margin-top:7px}
+tr:hover td{background:var(--soft)}
+.sm{color:var(--mut);font-size:13px}
+.simrow{display:grid;grid-template-columns:200px minmax(120px,1fr) 240px;gap:12px;align-items:center}
+@media (max-width:700px){.simrow{grid-template-columns:1fr}}
+.track{position:relative;height:44px;border-top:2px dashed var(--line);border-bottom:2px dashed var(--line)}
+.dot{position:absolute;top:10px;left:0;width:22px;height:22px;border-radius:50%;background:var(--acc);opacity:0;margin-left:-11px}
+#plab{position:absolute;left:0;right:0;top:-24px;text-align:center;font-size:12px;color:var(--mut)}
+.led{width:18px;height:18px;border-radius:50%;background:var(--soft);border:2px solid var(--line);margin:4px 0}
+.led.on{background:#ffc107;border-color:#ffc107;box-shadow:0 0 12px #ffc107}
+.lcd{background:#9cb36b;color:#1d2a0c;font:600 15px/1.35 ui-monospace,Consolas,monospace;padding:8px 10px;border-radius:6px;min-height:52px}
+.log{margin:12px 0 0;padding-left:20px;font-size:13px;max-height:210px;overflow:auto}
+.log li{margin:2px 0}
+ul.cl{margin:6px 0 0;padding-left:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>LoRa badge wiring simulator</h1>
+<p class="sub">Step through how each part connects on the badge and the receiver. Moving wires show the group you are adding. This is a wiring guide with an illustrative alert animation, not an electrical simulator.</p>
+<div class="tabs" role="group" aria-label="Choose a view">
+<button id="tb" aria-pressed="true">Badge wiring</button>
+<button id="tr" aria-pressed="false">Receiver wiring</button>
+<button id="ts" aria-pressed="false">Alert simulation</button>
+</div>
+
+<section id="wire">
+<div class="bar">
+<button id="bk">Back</button><button id="nx">Next step</button>
+<div class="dots" id="dots"></div>
+<button id="all" aria-pressed="false">Show all wires</button>
+</div>
+<div class="grid">
+<div class="card scroll"><svg id="d" role="img" aria-label="Wiring diagram"></svg></div>
+<div class="card"><h2 id="sh"></h2><p id="sx" style="margin:0"></p><div class="chk" id="sc"></div>
+<table id="wt"></table></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>Before the first power-up</h3>
+<ul class="cl">
+<li>Join every GND point into one common ground.</li>
+<li>Fit the antenna before power. The radio can be damaged if it transmits without one.</li>
+<li>The radio is 3.3 V only. Only the Nano side of the level shifter may touch 5 V.</li>
+<li>Do not power the radio from the Nano’s 3V3 pin. Use the AMS1117 output.</li>
+<li>Measure 5 V and 3.3 V on the rails before inserting the radio.</li>
+<li>Run the bring-up sketches in order: I2C scan, LCD and buzzer, badge I/O, then the two radio sketches.</li>
+</ul></div>
+</section>
+
+<section id="sim" hidden>
+<div class="card">
+<div class="simrow">
+<div><h3>Badge</h3><div class="led" id="bled"></div><div class="sm">Status LED</div><p><button id="press">Press the button</button></p></div>
+<div class="track"><div id="plab"></div><div class="dot" id="dot"></div></div>
+<div><h3>Receiver</h3><div class="lcd"><div id="l1">Gateway Ready</div><div id="l2">Waiting Alert</div></div><div class="sm" id="bz">Buzzer off</div></div>
+</div>
+<ol class="log" id="log" reversed></ol>
+<p class="sm">Slowed down so you can follow it. A real round trip should take roughly 0.1 to 0.2 s, and the RSSI and SNR shown are example values.</p>
+</div>
+</section>
+</main>
+<script>
+const NS='http://www.w3.org/2000/svg',$=id=>document.getElementById(id);
+const R='#d62728',O='#ef8a1b',K='var(--gnd)',Y='#8a8a85';
+const C={rst:'#8c564b',nss:'#1f77b4',mosi:'#2ca02c',sck:'#9467bd',miso:'#17a2b8',dio:'#e377c2',btn:'#b5a000',led:'#d4881a',a0:'#7b3fc4',sda:'#00a08a',scl:'#c0507a'};
+const N=(v,x,y,w,h,t,p,tx,ty)=>({v,x,y,w,h,t,p,tx,ty});
+const W=(v,t,c,pts,a,b,j)=>({v,t,c,pts,a,b,j:j||[]});
+const coreNodes=(np,flag)=>[
+N('m',20,60,130,290,'Arduino Nano',[['5V',60,60,'t'],['',60,350,'b','g'],['D9',150,190,'r'],['D10',150,215,'r'],['D11',150,240,'r'],['D13',150,265,'r'],['D12',150,295,'r'],['D3',150,320,'r'],...np],60,215),
+N('m',15,5,150,22,flag,[['',20,27,'b']],90,20),
+N('m',510,25,80,30,'AMS1117',[['IN',510,40,'l'],['OUT',590,40,'r'],['',550,55,'b','g']],550,44),
+N('m',330,170,110,150,'Level shifter',[['HV',360,170,'t'],['LV',440,175,'r'],['HV1',330,190,'l'],['HV2',330,215,'l'],['HV3',330,240,'l'],['HV4',330,265,'l'],['LV1',440,190,'r'],['LV2',440,215,'r'],['LV3',440,240,'r'],['LV4',440,265,'r'],['',385,320,'b','g']],385,298),
+N('m',640,150,120,200,'Ra-02 SX1278',[['RST',640,190,'l'],['NSS',640,215,'l'],['MOSI',640,240,'l'],['SCK',640,265,'l'],['MISO',640,295,'l'],['DIO0',640,320,'l'],['3V3',680,150,'t'],['',700,350,'b','g'],['ANT',760,250,'r']],710,336),
+N('m',715,85,50,30,'100 µF',[['+',740,85,'t'],['',740,115,'b','g']],740,104),
+N('m',790,225,130,50,'Pigtail + 3 dBi antenna',[['',790,250,'l']],855,254)];
+const coreWires=()=>{const w=[
+W('m','rail',R,[[20,27],[20,40]],'5 V source','5 V rail'),
+W('m','rail',R,[[20,40],[510,40]],'5 V rail','AMS1117 IN',[[60,40],[360,40],[295,40]]),
+W('m','rail',R,[[60,60],[60,40]],'Nano 5V pin','5 V rail'),
+W('m','rail',R,[[360,170],[360,40]],'Level shifter HV','5 V rail'),
+W('m','v33',O,[[590,40],[760,40]],'AMS1117 OUT','3.3 V rail',[[620,40],[680,40],[740,40]]),
+W('m','v33',O,[[440,175],[620,175],[620,40]],'Level shifter LV','3.3 V rail'),
+W('m','v33',O,[[680,150],[680,40]],'Ra-02 3V3','3.3 V rail'),
+W('m','v33',O,[[740,40],[740,85]],'100 µF capacitor +','3.3 V rail')];
+[[190,'rst',1,'D9','RST'],[215,'nss',2,'D10','NSS'],[240,'mosi',3,'D11','MOSI'],[265,'sck',4,'D13','SCK']].forEach(([y,k,n,d,r])=>{
+w.push(W('m','spi',C[k],[[150,y],[330,y]],'Nano '+d,'Shifter HV'+n));
+w.push(W('m','spi',C[k],[[440,y],[640,y]],'Shifter LV'+n,'Ra-02 '+r))});
+w.push(W('m','dir',C.miso,[[150,295],[175,295],[175,430],[595,430],[595,295],[640,295]],'Nano D12','Ra-02 MISO (direct)'));
+w.push(W('m','dir',C.dio,[[150,320],[165,320],[165,445],[610,445],[610,320],[640,320]],'Nano D3','Ra-02 DIO0 (direct)'));
+w.push(W('m','ant',Y,[[760,250],[790,250]],'Ra-02 ANT (IPEX)','Pigtail, then antenna'));
+return w};
+const pw=[
+N('p',20,110,100,80,'3.7 V Li-ion',[['+',120,135,'r'],['−',120,165,'r']],62,156),
+N('p',170,90,120,120,'TP4056 charger',[['B+',170,135,'l'],['B−',170,165,'l'],['OUT+',290,135,'r'],['OUT−',290,165,'r']],230,110),
+N('p',340,115,80,70,'Slide switch',[['',340,135,'l'],['',420,135,'r']],380,172),
+N('p',470,90,130,120,'Boost to 5 V',[['IN+',470,135,'l'],['IN−',470,165,'l'],['OUT+',600,135,'r'],['OUT−',600,165,'r']],535,108),
+N('p',470,20,130,50,'2 × 100 kΩ',[['in',470,45,'l'],['A0',600,45,'r'],['',535,70,'b','g']],535,41),
+N('p',650,30,140,30,'to Nano A0',[['',650,45,'l']],720,49),
+N('p',660,120,200,30,'to Nano 5V and AMS1117 IN',[['',660,135,'l']],760,139),
+N('p',660,150,200,30,'to common GND',[['',660,165,'l']],760,169)];
+const pwW=[
+W('p','pw',R,[[120,135],[170,135]],'Battery +','TP4056 B+'),
+W('p','pw',K,[[120,165],[170,165]],'Battery −','TP4056 B−'),
+W('p','pw',R,[[290,135],[340,135]],'TP4056 OUT+','Slide switch'),
+W('p','pw',R,[[420,135],[470,135]],'Slide switch','Boost IN+',[[445,135]]),
+W('p','pw',K,[[290,165],[310,165],[310,225],[450,225],[450,165],[470,165]],'TP4056 OUT−','Boost IN−'),
+W('p','pw',R,[[600,135],[660,135]],'Boost OUT+','5 V rail'),
+W('p','pw',K,[[600,165],[660,165]],'Boost OUT−','GND'),
+W('p','dv',R,[[445,135],[445,45],[470,45]],'Switch output','Divider top'),
+W('p','dv',C.a0,[[600,45],[650,45]],'Divider middle','Nano A0')];
+const badgeX=[
+N('m',240,82,70,26,'Push button',[['',240,95,'l'],['',310,95,'r','g']],275,99),
+N('m',190,115,44,24,'330 Ω',[['',190,127,'l'],['',234,127,'r']],212,131),
+N('m',265,115,60,24,'LED',[['',265,127,'l'],['',325,127,'r','g']],295,131),
+N('m',235,147,90,24,'from divider',[['',235,159,'l']],280,163)];
+const badgeXW=[
+W('m','io',C.btn,[[150,95],[240,95]],'Nano D2','Button (other leg to GND)'),
+W('m','io',C.led,[[150,127],[190,127]],'Nano D4','330 Ω resistor'),
+W('m','io',C.led,[[234,127],[265,127]],'330 Ω resistor','LED anode (cathode to GND)'),
+W('m','io',C.a0,[[150,159],[235,159]],'Nano A0','Battery divider middle')];
+const rxX=[
+N('m',190,83,44,24,'1 kΩ',[['',190,95,'l'],['',234,95,'r']],212,99),
+N('m',260,78,70,40,'NPN',[['B',260,95,'l'],['C',295,78,'t'],['E',330,110,'r','g']],292,108),
+N('m',255,48,80,24,'Buzzer',[['+',295,48,'t'],['−',295,72,'b']],272,64),
+N('m',235,131,90,45,'LCD',[['SDA',235,145,'l'],['SCL',235,165,'l'],['VCC',245,131,'t','5'],['GND',255,176,'b','g']],300,158)];
+const rxXW=[
+W('m','bz',Y,[[150,95],[190,95]],'Nano D5','1 kΩ resistor'),
+W('m','bz',Y,[[234,95],[260,95]],'1 kΩ resistor','NPN base'),
+W('m','bz',R,[[295,48],[295,40]],'Buzzer +','5 V rail',[[295,40]]),
+W('m','bz',Y,[[295,72],[295,78]],'Buzzer −','NPN collector'),
+W('m','lcd',C.sda,[[150,127],[195,127],[195,145],[235,145]],'Nano A4','LCD SDA'),
+W('m','lcd',C.scl,[[150,159],[205,159],[205,165],[235,165]],'Nano A5','LCD SCL')];
+const common=[
+{t:'rail',v:'m',h:'5 V rail'},{t:'v33',v:'m',h:'3.3 V rail'},{t:'spi',v:'m',h:'SPI lines through the level shifter'},{t:'dir',v:'m',h:'Direct lines'}];
+const txt={
+pw:['Power chain','Battery to TP4056 charger, then the slide switch, then a boost converter to 5 V. Use a plain boost converter, not an IP5306 board such as the MH-CD42: it shuts off at low current.','Check: the boost output reads 5.0 V (about ±0.2) with the switch on.'],
+dv:['Battery sense','Two 100 kΩ resistors in series from the switch output to ground. The middle point goes to Nano A0, so the BATT command can read the battery.','Check: the middle point reads about half the battery voltage.'],
+rail:['5 V rail','The 5 V rail feeds the Nano 5V pin, the AMS1117 input and the level shifter HV pin. All GND points are tied together.','Check: 5 V between the rail and ground before any module is inserted.'],
+v33:['3.3 V rail','The AMS1117 output feeds the radio 3V3 pin, the level shifter LV pin and a 100 µF capacitor close to the radio (+ to 3.3 V). Never use the Nano’s 3V3 pin for the radio.','Check: 3.3 V (about ±0.1) at the AMS1117 output before connecting the radio.'],
+spi:['SPI lines through the level shifter','D9 (RST), D10 (NSS), D11 (MOSI) and D13 (SCK) each pass through one shifter channel: Nano on the HV side, radio on the LV side.','Check: no wire touches 5 V on the radio side or 3.3 V on the Nano side.'],
+dir:['Direct lines','MISO (D12) and DIO0 (D3) run from the 3.3 V radio straight to the Nano, with no shifter. The brief asks us to confirm this on the bench.','Check: neither wire ever touches 5 V.'],
+io:['Button, LED and battery sense','D2 to the button, other leg to GND (internal pull-up). D4 to a 330 Ω resistor, then the LED, cathode to GND. A0 to the divider from the power view.','Check: the button reads LOW only while pressed.'],
+ant:['Antenna','Ra-02 antenna connector to the IPEX-to-SMA pigtail, then the 3 dBi 433 MHz antenna.','Check: the antenna is on before any power-up.'],
+lcd:['LCD','SDA to A4 and SCL to A5. VCC to 5 V, GND to ground. The I2C address is 0x27 or 0x3F, which the I2C scan will show.','Check: the scan finds the LCD address.'],
+bz:['Buzzer','D5 through a 1 kΩ resistor to the NPN base, emitter to GND, collector to the buzzer minus, buzzer plus to 5 V. This protects the Nano pin if the buzzer draws more than about 20 mA.','Check: the buzzer sounds only while D5 is HIGH.']};
+const mk=(unit)=>unit.map(([t,v])=>({t,v,h:txt[t][0],x:txt[t][1],c:txt[t][2]}));
+const U={
+badge:{nodes:[...pw,...coreNodes([['D2',150,95,'r'],['D4',150,127,'r'],['A0',150,159,'r']],'5 V from boost'),...badgeX],wires:[...pwW,...coreWires(),...badgeXW],
+steps:mk([['pw','p'],['dv','p'],['rail','m'],['v33','m'],['spi','m'],['dir','m'],['io','m'],['ant','m']])},
+rx:{nodes:[...coreNodes([['D5',150,95,'r'],['A4',150,127,'r'],['A5',150,159,'r']],'5 V from Nano (USB powered)'),...rxX],wires:[...coreWires(),...rxXW],
+steps:mk([['rail','m'],['v33','m'],['spi','m'],['dir','m'],['lcd','m'],['bz','m'],['ant','m']])}};
+U.rx.steps[0].x='Plug a power bank that does not auto-shut-off into the Nano USB port. The Nano 5V pin then feeds the AMS1117 input, the level shifter HV pin, the LCD and the buzzer. All GND points are tied together.';
+let unit='badge',step=0,all=false,hi=-1;
+const svg=$('d');
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e};
+function node(n){const g=el('g',{});el('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:6,class:'nd'},g);
+const t=el('text',{x:n.tx,y:n.ty,class:'nt','text-anchor':'middle'},g);t.textContent=n.t;
+n.p.forEach(([l,x,y,s,m])=>{const d=s=='l'?[-1,0]:s=='r'?[1,0]:s=='t'?[0,-1]:[0,1];
+el('circle',{cx:x,cy:y,r:3,class:'pn'},g);
+if(l){const a=el('text',{x:s=='l'?x+6:s=='r'?x-6:x,y:s=='t'?y+13:s=='b'?y-6:y+3.5,class:'pl','text-anchor':s=='l'?'start':s=='r'?'end':'middle'},g);a.textContent=l}
+if(m){const ex=x+d[0]*9,ey=y+d[1]*9;el('line',{x1:x,y1:y,x2:ex,y2:ey,class:'st'},g);
+const a=el('text',{x:d[0]>0?ex+2:d[0]<0?ex-2:ex,y:d[1]>0?ey+9:d[1]<0?ey-2:ey+3,class:'sl','text-anchor':d[0]>0?'start':d[0]<0?'end':'middle'},g);
+a.textContent=m=='g'?'GND':'5V'}})}
+function draw(){const u=U[unit],st=u.steps[step],v=st.v;svg.innerHTML='';
+svg.setAttribute('viewBox',v=='p'?'0 0 940 260':'0 0 940 470');
+const seen=new Set(u.steps.slice(0,step+1).map(s=>s.t));
+u.nodes.filter(n=>n.v==v).forEach(node);
+const vis=u.wires.map((w,i)=>({w,i})).filter(o=>o.w.v==v&&(all||seen.has(o.w.t)));
+vis.forEach(({w,i})=>{const p=el('path',{d:'M'+w.pts.map(q=>q.join(',')).join('L'),class:'wr'+(w.t==st.t||all&&0?' cur':'')+(i==hi?' hl':''),stroke:w.c});
+const tl=el('title',{},p);tl.textContent=w.a+' → '+w.b;
+w.j.forEach(([x,y])=>el('circle',{cx:x,cy:y,r:3.5,class:'jn'}))});
+$('sh').textContent=(step+1)+'. '+st.h;$('sx').textContent=st.x;$('sc').textContent=st.c;
+const rows=vis.filter(o=>all||o.w.t==st.t);
+$('wt').innerHTML='';rows.forEach(({w,i})=>{const tr=document.createElement('tr');
+tr.innerHTML='<td class="c"><b style="background:'+w.c+'"></b></td><td></td>';tr.cells[1].textContent=w.a+' → '+w.b;
+tr.onmouseenter=()=>{hi=i;draw()};tr.onmouseleave=()=>{hi=-1;draw()};$('wt').appendChild(tr)});
+$('bk').disabled=step==0;$('nx').disabled=step==u.steps.length-1;
+$('dots').innerHTML='';u.steps.forEach((s,i)=>{const d=document.createElement('i');d.className=i==step?'on':i<step?'done':'';d.title=s.h;d.onclick=()=>{step=i;draw()};$('dots').appendChild(d)})}
+function go(u){unit=u;step=0;hi=-1;draw()}
+function tab(k){$('wire').hidden=k=='s';$('sim').hidden=k!='s';
+[['tb','b'],['tr','r'],['ts','s']].forEach(([id,x])=>$(id).setAttribute('aria-pressed',x==k));
+if(k=='b')go('badge');if(k=='r')go('rx')}
+$('tb').onclick=()=>tab('b');$('tr').onclick=()=>tab('r');$('ts').onclick=()=>tab('s');
+$('bk').onclick=()=>{if(step>0){step--;draw()}};
+$('nx').onclick=()=>{if(step<U[unit].steps.length-1){step++;draw()}};
+$('all').onclick=()=>{all=!all;$('all').setAttribute('aria-pressed',all);draw()};
+document.addEventListener('keydown',e=>{if($('wire').hidden)return;if(e.key=='ArrowRight')$('nx').click();if(e.key=='ArrowLeft')$('bk').click()});
+/* alert simulation */
+let seq=0,busy=false;const sl=ms=>new Promise(r=>setTimeout(r,ms));
+const say=t=>{const li=document.createElement('li');li.textContent=t;$('log').prepend(li)};
+async function fly(txt,dir){const d=$('dot');$('plab').textContent=txt;d.style.transition='none';d.style.opacity=1;d.style.left=dir>0?'0%':'100%';d.offsetWidth;
+d.style.transition='left .9s linear';d.style.left=dir>0?'100%':'0%';await sl(950);d.style.opacity=0}
+async function press(){if(busy)return;busy=true;$('press').disabled=true;
+seq=seq%250+1;const s=String(seq).padStart(3,'0'),led=$('bled');
+led.classList.add('on');say('Badge: button pressed, the stopwatch starts.');await sl(350);led.classList.remove('on');
+say('Badge to receiver: TEST|Z2|ID01|#'+s);await fly('TEST|Z2|ID01|#'+s,1);
+say('Receiver: packet is valid, RSSI and SNR are read, the ACK goes out first.');await fly('ACK|#'+s,-1);
+led.classList.add('on');say('Badge: ACK arrived, the stopwatch stops.');setTimeout(()=>led.classList.remove('on'),900);
+$('l1').textContent='Alert Received!';$('l2').textContent='ID:01 Z2 #'+s;$('bz').textContent='Buzzer ON';say('Receiver: LCD page 1 and the buzzer.');
+await sl(1100);$('bz').textContent='Buzzer off';await sl(900);
+$('l1').textContent='RSSI: -97 dBm';$('l2').textContent='SNR: 2.25 dB';say('Receiver: LCD page 2 (example values).');
+await sl(2200);$('l1').textContent='Gateway Ready';$('l2').textContent='Waiting Alert';
+busy=false;$('press').disabled=false}
+$('press').onclick=press;
+draw();
+</script>
+</body>
+</html>
