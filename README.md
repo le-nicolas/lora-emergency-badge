@@ -92,7 +92,7 @@ Alerts are exactly `TEST|Z#|ID##|#seq` (17 bytes); ACKs are exactly `ACK|#seq` (
 
 ## Badge use and commands
 
-At boot, hold the button through the 50 ms settling interval to select TEST mode; otherwise MANUAL is selected. The LED flashes once for MANUAL and twice for TEST. A short press in MANUAL sends one alert and waits up to five seconds for its matching ACK. A short press in TEST starts a block of 25 alerts, with trial starts scheduled 30 seconds apart. A short press between ACK waits aborts the block. A long press in either mode advances the zone 1 → 2 → 3 → 1. `START` and `STOP` control a TEST block over serial. Button input is ignored during an ACK wait.
+At boot, hold the button through the 50 ms settling interval to select TEST mode; otherwise MANUAL is selected. The LED flashes once for MANUAL and twice for TEST. In MANUAL, each debounced press (stable LOW after 30 ms) sends one alert; further edges are ignored until the release is debounced. Holding the button does not change the zone in MANUAL; use `ZONE n` to select it. In TEST, a short press starts a block of 25 alerts, with trial starts scheduled 30 seconds apart; a short press between ACK waits aborts the block. A long press in TEST advances the zone 1 → 2 → 3 → 1. Button presses during an ACK wait are ignored. `START` and `STOP` control a TEST block over serial.
 
 At 57600 baud, send one uppercase command per line:
 
@@ -108,6 +108,7 @@ At 57600 baud, send one uppercase command per line:
 | `CLEAR YES` | Clear the EEPROM backup log; `YES` is required |
 | `CAL [n] [s]` | Send `n` zone-0 calibration alerts at `s` second intervals; defaults are 10 and 5 |
 | `WALK` | Send zone-0 packets every two seconds and print uptime, RSSI, SNR, and ok/fail; stop with `STOP` or a short button press |
+| `BUZZ` | On the gateway, sound the buzzer for the regular alert interval |
 
 `CAL` accepts 1–250 trials and an interval of at least one second. The protocol sequence field limits a single calibration or WALK run to 250 packets; after that the zone-0 sequence is full and another run requires restarting CAL/WALK.
 
@@ -118,7 +119,7 @@ At 57600 baud, send one uppercase command per line:
 3. Run each zone block by hand in the planned order: select the zone with `ZONE 3`, `ZONE 2`, or `ZONE 1`, then send `START` for that block. Each block contains 25 trials scheduled 30 seconds apart. Wait for the block to finish before selecting the next zone.
 4. Open the serial monitor first, then set the badge clock with `SETTIME hh:mm:ss`.
 5. Do not power-cycle the badge during a block. The block position and schedule are held in RAM and a reboot starts a fresh idle session.
-6. `PressToTx_ms` starts at the first detected button edge and ends immediately before `LoRa.beginPacket()`. It includes button debounce and the EEPROM write that saves the sent counter before transmission.
+6. `PressToTx_ms` starts at the first raw button edge and ends immediately before `LoRa.beginPacket()`. A MANUAL press sends after the 30 ms debounce, so the value includes debounce and the EEPROM write that saves the sent counter, with no wait for button release.
 
 ## Data and measurement notes
 
@@ -126,9 +127,9 @@ The data format is a **USB serial CSV log, plus an EEPROM backup of the last 80 
 
 Each EEPROM record is 12 bytes: zone (1), trial (1), time-of-day seconds (3), latency milliseconds (2; `0xFFFF` means missing), received/on-time flags (1), RSSI dBm (signed 16-bit, 2), SNR quarter-dB (signed 8-bit, 1), and one reserved byte. The 14-byte packed header stores magic/version, current zone, four sent and received counters, log head/count, and XOR checksum; the 16-byte header allocation plus 80 records uses 976 of 1024 EEPROM bytes. Record append occurs after its live CSV row is written.
 
-The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. It transmits the ACK before touching the LCD, buzzer, or serial output. After a valid alert, LCD page 1 immediately shows `Alert Received!` and the alert identity; page 2 shows `RSSI: ... dBm` and `SNR: ... dB`. The pages alternate every `LCD_PAGE_MS` (3000 ms) for `LCD_HOLD_MS` (12000 ms), then return to `Gateway Ready` / `Waiting Alert`. A new valid alert restarts page 1. `RxToDisplay_ms` measures only completion of the page 1 update, from the first `parsePacket()` return with a packet; it includes the ACK airtime.
+The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. For a valid alert, it transmits the ACK before the alert-specific LCD update, buzzer activation, and CSV row. The loop services any due LCD page and serial commands before calling `parsePacket()`. After a valid alert, LCD page 1 immediately shows `Alert Received!` and the alert identity; page 2 shows `RSSI: ... dBm` and `SNR: ... dB`. The pages alternate every `LCD_PAGE_MS` (3000 ms) for `LCD_HOLD_MS` (12000 ms), then return to `Gateway Ready` / `Waiting Alert`. A new valid alert restarts page 1. `RxToDisplay_ms` measures only completion of the page 1 update, from the first `parsePacket()` return with a packet; it includes the ACK airtime.
 
-On the badge, `PressToTx_ms` is the time from the first detected button edge, before debounce, to immediately before `LoRa.beginPacket()`. It is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`.
+On the badge, `PressToTx_ms` is the time from the first raw button edge, before debounce, to immediately before `LoRa.beginPacket()`. It is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`. MANUAL transmits at the debounced press, so the measurement includes debounce and the pre-transmit EEPROM save, not the user's hold time.
 
 Estimate end-to-end time as **PressToTx + alert airtime + RxToDisplay**. Alert airtime is about 51 ms by calculation for this packet and radio configuration; it is not a measured value. ACK airtime is included in `RxToDisplay_ms`.
 

@@ -70,8 +70,8 @@ Use the serial monitor at 57600 baud (`include/config.h:121`; both setup functio
 | EEPROM counters reset unexpectedly | Header magic/version/checksum invalid or write interruption | `loadStore()` resets invalid header (`src/badge/main.cpp:74-93`) | Record STATUS/DUMP before power work; power-loss behavior needs bench testing. |
 | EEPROM count exists but matching DUMP row is absent | Reset between received-count save, live output, and append | Counter save at `src/badge/main.cpp:347-353`; output then append at `:417-427` | Preserve serial capture; this sequence is not an atomic transaction. |
 | CAL/WALK after repeated sessions stops sending | Zone-0 sequence reached 250 | `beginTrial()` reports full (`src/badge/main.cpp:319-325`); CAL/WALK reset sequence on start (`:638-655`) | Start a new CAL/WALK run; sequence does not persist across power cycle. |
-| `BUZZ` works but operators cannot find it | Gateway command omitted from README | Code handles it (`src/gateway/main.cpp:134-137`); README table ends at WALK (`README.md:99-110`) | Use only if intended and document operationally; the consistency checker reports this mismatch. |
-| Button-to-display time varies despite same RF path | PressToTx includes button hold/release debounce and EEPROM work | Origin on raw edge and send on release (`src/badge/main.cpp:695-710,711-740,329-334`) | Standardize how long the button is held; compare slow-motion video if measuring. |
+| `BUZZ` command | Gateway turns the buzzer on for the regular alert interval | Command handler sets D5 HIGH and starts the deadline (`src/gateway/main.cpp:134-137`) | Send `BUZZ` to the gateway; verify the command and interval on hardware. |
+| Button-to-display time varies despite same RF path | PressToTx includes 30 ms debounce and EEPROM work; loop scheduling may vary | MANUAL sends at stable LOW (`src/badge/main.cpp:705-714`); timestamp is taken immediately before `LoRa.beginPacket()` (`src/badge/main.cpp:327-338`) | Hold duration is excluded; compare complete captures and verify timing on hardware. |
 | Gateway display timing changes on a busy loop | LCD/serial service runs before radio polling | `serviceDisplay` and `serviceCommand` precede `parsePacket()` (`src/gateway/main.cpp:158-160`) | Keep serial input idle during latency check and inspect prior LCD deadline; quantify on hardware. |
 
 ## D3. Bench bring-up order and expected output
@@ -98,6 +98,18 @@ Use the serial monitor at 57600 baud (`include/config.h:121`; both setup functio
 | One previous duplicate key per zone | An older duplicate after a newer packet may not be recognized. | Stored one prior ID/sequence per zone (`src/gateway/main.cpp:13-15,187-190`); duplicates still ACK and count. |
 | Shared power, level shifters, antenna and connectors | Electrical or RF fault can mimic firmware failure. | Wiring guide and bring-up sketches provide checks; no firmware/build protection proves electrical correctness (`docs/lora_badge_wiring.html`, `src/bringup_*/main.cpp`). |
 
-## Phase E2 host simulation attempt
+## Phase E2 host compile attempt
 
-Not attempted. The optional E2 phase was time-boxed behind the mandatory source audit, checker, and E1 rehearsal. No `tools/hostsim/` files were added, and no host-simulated firmware output is claimed. PlatformIO and source-level checks are not substitutes for the requested simulated link.
+The actual badge, gateway, and five bring-up `.cpp` files were syntax-compiled
+against no-op headers in `tools/hostsim/` using `g++ -std=c++11 -Wall -Wextra
+-fsyntax-only`. All seven commands exited 0. The badge needed `-fpermissive`
+because `freeRam()` casts host pointers to AVR-sized `int`
+(`src/badge/main.cpp:118-123`); it emitted three pointer-width warnings and
+seven missing-field-initializer warnings. The other six commands emitted no
+reported warnings. This is not a link or simulation.
+
+The stubs return no serial input, no button state, and no packets
+(`tools/hostsim/Arduino.h`, `tools/hostsim/LoRa.h`); they contain no two-endpoint
+queue, independent badge/gateway clocks, packet delivery/loss scheduler, or
+LCD/Serial output capture. No 25-trial host simulation or hardware behavior
+was verified.

@@ -708,6 +708,11 @@ void serviceButton() {
       pressActive = true;
       pressStarted = now;
       longHandled = false;
+      if (pressSuppressed || state == WAIT_ACK) {
+        pressSuppressed = true;
+      } else if (!modeTest && state == IDLE) {
+        beginTrial(zone, true);
+      }
     } else if (pressActive) {
       uint32_t duration = now - pressStarted;
       pressActive = false;
@@ -735,9 +740,7 @@ void serviceButton() {
           Serial.println(F("# WALK stopped"));
           return;
         }
-        if (state == IDLE && !modeTest) {
-          beginTrial(zone, true);
-        } else if (state == IDLE && modeTest) {
+        if (modeTest && state == IDLE) {
           testBlockActive = true;
           blockDone = 0;
           scheduledStart = now;
@@ -746,7 +749,8 @@ void serviceButton() {
       }
     }
   }
-  if (pressActive && !longHandled && (uint32_t)(now - pressStarted) >= LONG_PRESS_MS) {
+  if (modeTest && pressActive && !longHandled &&
+      (uint32_t)(now - pressStarted) >= LONG_PRESS_MS) {
     longHandled = true;
     if (state == WAIT_ACK) {
       return;

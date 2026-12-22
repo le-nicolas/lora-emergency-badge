@@ -5,10 +5,9 @@ This is a source-level walkthrough of the Nano repository plus host/build checks
 ## DISAGREEMENTS
 
 1. **The gateway ACK is not globally before every LCD or serial operation.** Its `loop()` calls `serviceDisplay(now)` and `serviceCommand()` before `LoRa.parsePacket()` (`src/gateway/main.cpp:158-160`: `serviceDisplay(now);`, `serviceCommand();`, then `LoRa.parsePacket()`). A due LCD page or an incoming `STATUS` command can therefore cause LCD/serial work before this iteration parses an alert. Once an alert has passed `parseAlert()`, the alert handler does call `LoRa.endPacket()` for the ACK before `showAlertPage()`, the buzzer write, and the alert CSV (`src/gateway/main.cpp:178-207`: `LoRa.endPacket();` precedes `showAlertPage();` and `digitalWrite(...)`). The claim is accurate only for those per-alert side effects, not the whole gateway loop.
-2. **`PressToTx_ms` includes the physical button hold interval.** The timer origin is `firstEdgeMicros = micros()` on the raw press edge (`src/badge/main.cpp:695-700`: `if (raw) ... firstEdgeMicros = micros();`). A short action is dispatched on release after the debounce-stable transition (`src/badge/main.cpp:705-739`: `else if (pressActive)` then `beginTrial(zone, true);`). The value is computed immediately before radio setup as `(t0Micros - firstEdgeMicros)` (`src/badge/main.cpp:329-334`). It therefore includes the press-to-release duration, edge detection, release debounce, and pre-transmit work including the EEPROM counter update. The user-controlled hold component is not separately reported.
-3. **TEST-mode button behavior differs from “one message per button press.”** In MANUAL mode, a short press calls one `beginTrial()` (`src/badge/main.cpp:738-740`). In TEST mode, one short press activates a block and sets `state = TEST_GAP` (`src/badge/main.cpp:740-744`); the state machine then starts trials on the 30 s schedule (`src/badge/main.cpp:851-858`). Thus one press starts 25 transmissions in TEST mode. This is the implemented study workflow, but it is not one transmission for each TEST-mode press.
-4. **The gateway `BUZZ` command is implemented but absent from the README command table.** Gateway code compares `BUZZ` and activates the buzzer (`src/gateway/main.cpp:134-137`: `strcmp_P(..., "BUZZ")`, `digitalWrite(..., HIGH)`). The documented command table is at `README.md:99-110` and does not list `BUZZ`. Consistency check C5 reports this.
-5. **A 3 dBi antenna, power topology, working unit handoff, photos, and measured campus results are not established by firmware or builds.** The brief lists the antenna and power parts on PDF pages 2-3; neither C++ source nor a successful build can verify physical parts or measurements. These items are marked HARDWARE-UNVERIFIED or pending below.
+2. **MANUAL and TEST button timing differ by design.** The raw press edge sets `firstEdgeMicros` (`src/badge/main.cpp:695-703`); after the 30 ms stable LOW debounce, MANUAL calls `beginTrial(zone, true)` without waiting for release (`:705-714`). The metric ends immediately before `LoRa.beginPacket()` (`src/badge/main.cpp:327-338`), so it includes debounce and pre-transmit EEPROM work but excludes the user's hold time. TEST still starts or aborts blocks on short release and advances the zone on a long press (`src/badge/main.cpp:714-759`).
+3. **TEST mode intentionally starts a block per short press.** One debounced short press released in TEST mode activates a block and sets `state = TEST_GAP` (`src/badge/main.cpp:714-748`); the state machine starts trials on its 30 s schedule (`src/badge/main.cpp:851-858`). One press starts 25 transmissions, unchanged by the MANUAL press timing update.
+4. **A 3 dBi antenna, power topology, working unit handoff, photos, and measured campus results are not established by firmware or builds.** The brief lists the antenna and power parts on PDF pages 2-3; neither C++ source nor a successful build can verify physical parts or measurements. These items are marked HARDWARE-UNVERIFIED or pending below.
 
 ## A1. Repository map
 
@@ -54,8 +53,8 @@ Command run: `py -m platformio run -e badge -e badge_oldboot -e gateway -e gatew
 
 | Environment | Source folder from filter | Result | RAM / flash bytes from real output |
 |---|---|---:|---:|
-| `badge` | `src/badge/` (`platformio.ini:13-14`) | SUCCESS | 422 / 13,718 |
-| `badge_oldboot` | inherited badge filter (`platformio.ini:16-18`) | SUCCESS | 422 / 13,718 |
+| `badge` | `src/badge/` (`platformio.ini:13-14`) | SUCCESS | 422 / 13,770 |
+| `badge_oldboot` | inherited badge filter (`platformio.ini:16-18`) | SUCCESS | 422 / 13,770 |
 | `gateway` | `src/gateway/` (`platformio.ini:20-21`) | SUCCESS | 629 / 11,004 |
 | `gateway_oldboot` | inherited gateway filter (`platformio.ini:23-25`) | SUCCESS | 629 / 11,004 |
 | `bringup_i2c` | `src/bringup_i2c/` (`platformio.ini:27-28`) | SUCCESS | 404 / 3,700 |
@@ -65,6 +64,11 @@ Command run: `py -m platformio run -e badge -e badge_oldboot -e gateway -e gatew
 | `bringup_radio_rx` | `src/bringup_radio_rx/` (`platformio.ini:39-40`) | SUCCESS | 312 / 5,752 |
 
 These are compile/link/size results only. They do not show the radio or attached hardware working.
+
+Compared with the prior run, badge flash increased by 52 bytes (13,718 to
+13,770) while RAM stayed at 422 bytes. The changed debounce/press dispatch and
+MANUAL-only long-press suppression account for the rebuilt badge code; other
+environment sizes were unchanged.
 
 ## A3. Hardware map
 
@@ -90,7 +94,7 @@ No configured external pin is assigned twice within either unit. The two Nanos s
 ## A4. End-to-end data path
 
 1. **Raw button edge.** `serviceButton()` samples D2 and timestamps the first raw LOW edge (`src/badge/main.cpp:692-703`: `firstEdgeMicros = micros();`).
-2. **Debounce and action.** Stable changes wait for `DEBOUNCE_MS` (`src/badge/main.cpp:705-710`: `(uint32_t)(now - rawEdgeAt) >= DEBOUNCE_MS`). A short action is dispatched on release (`:711-744`). In MANUAL/IDLE it calls `beginTrial(zone, true)` (`:738-740`); in TEST/IDLE it starts the 25-trial scheduler (`:740-744`).
+2. **Debounce and action.** Stable changes wait for `DEBOUNCE_MS` (`src/badge/main.cpp:705-710`: `(uint32_t)(now - rawEdgeAt) >= DEBOUNCE_MS`). In MANUAL/IDLE, the stable LOW transition immediately calls `beginTrial(zone, true)` (`:711-716`). In TEST, a short press is still acted on at debounced release and starts the 25-trial scheduler (`:714-748`).
 3. **Persist real-zone send count.** For zone > 0, `beginTrial()` increments `store.sent[z]` and calls `saveHeader()` before transmission (`src/badge/main.cpp:307-318`: `store.sent[z] = count; saveHeader();`). Zone 0 takes the separate RAM sequence path (`:319-325`).
 4. **Build and transmit alert.** `Protocol::buildAlert()` writes `TEST|Z#|ID##|#seq` at `include/protocol.h:10-33`; `beginTrial()` calls it and then `LoRa.beginPacket()/print()/endPacket()` (`src/badge/main.cpp:327-338`). No retry path exists in `beginTrial()`; it sends once and enters `WAIT_ACK` (`:331-338`).
 5. **Radio configuration.** `radioBegin()` sets frequency, power, SF, bandwidth, CR, sync word and CRC (`include/radio.h:6-18`); settings are in `include/config.h:20-26`.
@@ -108,7 +112,7 @@ The enum and initial state are `RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE,
 
 | From / trigger | Next state and action | Evidence |
 |---|---|---|
-| `IDLE`, MANUAL short release | `beginTrial()` then `WAIT_ACK` | `src/badge/main.cpp:738-740,327-338` (`beginTrial(zone, true)`, `state = WAIT_ACK`) |
+| `IDLE`, MANUAL stable LOW after debounce | `beginTrial()` then `WAIT_ACK`; release debounce rearms another press | `src/badge/main.cpp:705-716,327-338` (`beginTrial(zone, true)`, `state = WAIT_ACK`) |
 | `IDLE`, TEST short release or `START` command | `TEST_GAP`, block active, first scheduled start now | `src/badge/main.cpp:740-744,593-600` (`state = TEST_GAP`) |
 | Due `TEST_GAP`, block active | `beginTrial()` → `WAIT_ACK` | `src/badge/main.cpp:851-858,327-338` |
 | `TEST_GAP`, short release / STOP | clear block and return `IDLE` | `src/badge/main.cpp:726-730,601-610` |
@@ -126,9 +130,9 @@ The enum and initial state are `RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE,
 
 | State when button is used | Short action | Long action |
 |---|---|---|
-| `IDLE`, `modeTest == 0` | Start one manual trial (`src/badge/main.cpp:738-740`) | Advance zone 1→2→3→1 and save it (`:749-757`) |
+| `IDLE`, `modeTest == 0` | Start one manual trial on stable LOW after debounce (`src/badge/main.cpp:705-716`) | No zone change; select with `ZONE n` |
 | `IDLE`, `modeTest != 0` | Start TEST block (`:740-744`) | Advance/save zone (`:749-757`) |
-| `WAIT_ACK` | Suppressed/ignored (`:701,714-724`) | Ignored (`:749-753`) |
+| `WAIT_ACK` | Suppressed/ignored through debounced release (`:701,714-724`) | Ignored in TEST; MANUAL long press has no zone action (`:754-759`) |
 | `TEST_GAP` | Abort block to IDLE (`:726-730`) | Advance/save zone; block remains active (`:749-757`) |
 | `BLOCK_DONE` | No short-press branch matches, so no state action (`:722-745`) | Advance/save zone; deadline still controls block exit (`:749-757,870-875`) |
 | `CAL_GAP` | No short-press state branch matches (`:722-745`) | Advance/save selected real zone; CAL continues on zone 0 (`:749-757,859-862`) |
@@ -166,7 +170,7 @@ Thus the handoff estimates “about 51 ms” and “36 ms” are correct when ro
 | Gateway LCD update | `RxToDisplay_ms` ends after `showAlertPage()` (`src/gateway/main.cpp:198-200`). It starts at `tRx` after a packet is returned (`:160-165`), so it includes ACK airtime and gateway code up through page 1. LCD/I2C duration is hardware-unverified. |
 | Page hold | 3000 ms page period and 12000 ms hold (`include/config.h:89-90`); deadline service uses `millis()` and no blocking delay (`src/gateway/main.cpp:74-89`). |
 
-`PressToTx_ms + alert airtime + RxToDisplay_ms` is the README's estimated button-edge-to-page-1 path (`README.md:133`). It excludes neither the user's physical press hold nor loop scheduling jitter from `PressToTx_ms`; alert airtime is modeled, and the measured `RxToDisplay_ms` includes ACK airtime. No numeric upper bound for EEPROM or I2C execution is established by source.
+`PressToTx_ms + alert airtime + RxToDisplay_ms` is the README's estimated raw-button-edge-to-page-1 path (`README.md:133`). `PressToTx_ms` includes debounce and EEPROM work but excludes hold time; loop scheduling jitter can still affect it. Alert airtime is modeled, and the measured `RxToDisplay_ms` includes ACK airtime. No numeric upper bound for EEPROM or I2C execution is established by source.
 
 ## A8. Data model
 
@@ -221,7 +225,7 @@ The real PlatformIO run establishes successful compilation and reports RAM/flash
 
 ## Phase C and E1 run results
 
-`python tools/consistency_check.py` returned exit code 1 with **6/8 checks passed**. C1, C2, C3, C4, C6 and C7 passed. C5 failed because gateway `BUZZ` is in source but missing from README. C8 failed because the badge ADC settling delay is reached by BATT/STATUS serial command handling and the badge-I/O bring-up sample loop; other listed delay sites are boot settling/flashes or radio-failure indication. No `String` object or `%f` was found. No delay exists in the normal radio send/receive functions; `delay()` calls in dependencies are outside this repository source scan.
+`python tools/consistency_check.py` was rerun after the README `BUZZ` row and named delay exceptions were added. C5 now checks the documented gateway command. C8 labels the two 2 ms ADC reference settling calls as allowed measurement setup exceptions; other listed delay sites are boot settling/flashes or radio-failure indication. No `String` object or `%f` was found. No delay exists in the normal radio send/receive functions; `delay()` calls in dependencies are outside this repository source scan.
 
 `python tools/e2e_rehearsal.py` returned exit code 0 and printed:
 
