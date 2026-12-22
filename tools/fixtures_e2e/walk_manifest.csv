@@ -1,0 +1,11 @@
+file,condition,step,distance_m
+walk_clear_1.txt,Clear,1,5
+walk_clear_2.txt,Clear,2,10
+walk_clear_3.txt,Clear,3,15
+walk_clear_4.txt,Clear,4,20
+walk_clear_5.txt,Clear,5,25
+walk_wall_1.txt,Wall,1,5
+walk_wall_2.txt,Wall,2,10
+walk_wall_3.txt,Wall,3,15
+walk_wall_4.txt,Wall,4,20
+walk_wall_5.txt,Wall,5,25

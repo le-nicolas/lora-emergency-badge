@@ -298,7 +298,24 @@ def check_c4():
             if pin not in table or connection.lower() not in table.get(pin, "").lower():
                 mismatches.append("README mapping missing {} -> {}".format(pin, connection))
     guide = (ROOT / "docs/lora_badge_wiring.html").read_text(encoding="utf-8")
-    labels = ["Nano D2", "Nano D3", "Nano D4", "Nano D5", "Nano D9", "Nano D10", "Nano D11", "Nano D12", "Nano D13", "Nano A0", "Nano A4", "Nano A5"]
+    labels = [
+        "Nano D2",
+        "Nano D3",
+        "Nano D4",
+        "Nano D5",
+        "D9",
+        "D10",
+        "D11",
+        "D13",
+        "RST",
+        "NSS",
+        "MOSI",
+        "SCK",
+        "Nano D12",
+        "Nano A0",
+        "Nano A4",
+        "Nano A5",
+    ]
     missing = [label for label in labels if label not in guide]
     if missing:
         mismatches.append("wiring guide text lacks " + ", ".join(missing))
@@ -311,10 +328,14 @@ def check_c5():
     gateway_commands = set(re.findall(r'strcmp_P\(commandLine, PSTR\("([A-Z]+)"\)\)', GATEWAY))
     code = badge_commands | gateway_commands
     documented = set()
-    for token in re.findall(r"`([^`]+)`", README):
-        candidate = token.split()[0].upper()
-        if re.fullmatch(r"[A-Z]+", candidate):
-            documented.add(candidate)
+    command_table = README.split("| Command |", 1)[1].split("##", 1)[0]
+    for row in command_table.splitlines():
+        if row.startswith("|") and not row.startswith("|---"):
+            first_column = row.split("|")[1]
+            for token in re.findall(r"`([^`]+)`", first_column):
+                candidate = token.strip().split()[0].upper()
+                if re.fullmatch(r"[A-Z]+", candidate):
+                    documented.add(candidate)
     missing = sorted(code - documented)
     stale = sorted(documented - code)
     detail = "undocumented {}; stale {}".format(missing or "none", stale or "none")
@@ -348,11 +369,19 @@ def check_c7():
     cal_header = "CAL,Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB"
     badge_print = BADGE[BADGE.index("void printData"):BADGE.index("// Append one finalized")]
     gateway_print = GATEWAY[GATEWAY.index("void loop()"):]
+    cal_start = BADGE.index('Serial.print(F("CAL,"))')
+    cal_end = BADGE.index("Serial.println();", cal_start)
+    walk_start = BADGE.index('Serial.print(F("WALK,"))')
+    walk_end = BADGE.index('Serial.println(got ? F("ok") : F("fail"));', walk_start)
+    badge_separators = badge_print.count("Serial.print(',')")
+    gateway_separators = gateway_print.count("Serial.print(',')")
+    cal_separators = 1 + BADGE[cal_start:cal_end].count("Serial.print(',')")
+    walk_separators = 1 + BADGE[walk_start:walk_end].count("Serial.print(',')")
     field_counts = {
-        "badge": (len(header_fields(badge_header)), badge_print.count("Serial.print(',')")),
-        "gateway": (len(header_fields(gateway_header)), gateway_print.count("Serial.print(',')")),
-        "CAL": (len(header_fields(cal_header)), 1 + BADGE[BADGE.index('if (calMode) {'):BADGE.index('} else if (walkMode) {')].count("Serial.print(',')")),
-        "WALK": (5, 1 + BADGE[BADGE.index('} else if (walkMode) {'):BADGE.index('} else {', BADGE.index('} else if (walkMode) {'))].count("Serial.print(',')")),
+        "badge": (len(header_fields(badge_header)), badge_separators + 1),
+        "gateway": (len(header_fields(gateway_header)), gateway_separators + 1),
+        "CAL": (len(header_fields(cal_header)), cal_separators + 1),
+        "WALK": (5, walk_separators + 1),
     }
     mismatch = ["diagnostic literal lacks prefix: {}".format(x) for x in bad_messages]
     for row, (header_count, emitted_count) in field_counts.items():
