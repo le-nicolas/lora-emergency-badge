@@ -752,7 +752,8 @@ void serviceButton() {
   if (modeTest && pressActive && !longHandled &&
       (uint32_t)(now - pressStarted) >= LONG_PRESS_MS) {
     longHandled = true;
-    if (state == WAIT_ACK) {
+    if (testBlockActive || state == TEST_GAP || state == WAIT_ACK) {
+      Serial.println(F("# zone locked during a block (abort with a short press first)"));
       return;
     }
     zone = zone >= LAST_REAL_ZONE ? FIRST_REAL_ZONE : zone + 1;
