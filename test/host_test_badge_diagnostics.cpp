@@ -196,9 +196,11 @@ bool bug2() {
   Serial.output.clear();
   acknowledgeActive();
   bool studyRow = Serial.output.find("Zone 1,") != std::string::npos;
-  bool saved = logCount == 1;
+  bool saved = logCount == 1 && store.count == 1 &&
+               EEPROM.read(EEPROM_LOG_ADDR) == FIRST_REAL_ZONE;
   bool passed = fullStop && manualTrial && studyRow && saved;
-  std::printf("BUG2 diagnostic: walkMode=%u, study-row=%u, logCount=%u\n",
+  std::printf("BUG2 diagnostic: walkMode=%u, study-row=%u, logCount=%u, "
+              "EEPROM-zone=%u\n",
               walkMode, studyRow ? 1 : 0, logCount);
   return require(passed,
                  "after sequence 250, MANUAL press prints a study row and saves EEPROM row");
