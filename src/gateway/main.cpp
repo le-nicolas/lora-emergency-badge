@@ -186,9 +186,6 @@ void loop() {
     }
   }
   incoming[length] = '\0';
-#ifdef GATEWAY_DEBUG
-  traceQueue(TRACE_RX, 0, (uint8_t)packetSize);
-#endif
   int16_t rssi = (int16_t)LoRa.packetRssi();
   int8_t snrQuarter = Protocol::snrToQuarter(LoRa.packetSnr());
   uint8_t zone, id;
@@ -197,19 +194,24 @@ void loop() {
     badPackets++;
 #ifdef GATEWAY_DEBUG
     uint8_t reason = length != PACKET_ALERT_BYTES ? 1 : 2;
+    uint16_t rejectedSeq = 0;
     if (length == PACKET_ALERT_BYTES && incoming[6] >= '0' && incoming[6] <= '3' &&
         incoming[14] >= '0' && incoming[14] <= '9' && incoming[15] >= '0' &&
         incoming[15] <= '9' && incoming[16] >= '0' && incoming[16] <= '9') {
-      uint16_t rejectedSeq = (uint16_t)(incoming[14] - '0') * 100U +
-                             (uint16_t)(incoming[15] - '0') * 10U + (incoming[16] - '0');
+      rejectedSeq = (uint16_t)(incoming[14] - '0') * 100U +
+                    (uint16_t)(incoming[15] - '0') * 10U + (incoming[16] - '0');
       if (rejectedSeq < MIN_TRIAL_NUMBER || rejectedSeq > MAX_TRIALS) reason = 3;
     }
+    traceQueue(TRACE_RX, rejectedSeq, (uint8_t)packetSize);
     traceQueue(reason == 1 ? TRACE_REJECT_LEN : reason == 3 ? TRACE_REJECT_SEQ : TRACE_REJECT_FORMAT,
-               0, reason);
+               rejectedSeq, reason);
     traceFlush('G');
 #endif
     return;
   }
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_RX, seq, (uint8_t)packetSize);
+#endif
   char ack[PACKET_ACK_BYTES + TEXT_TERMINATOR_BYTES];
   Protocol::buildAck(ack, sizeof ack, seq);
   LoRa.beginPacket();
