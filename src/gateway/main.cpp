@@ -1,6 +1,7 @@
 #include "config.h"
 #include "protocol.h"
 #include "radio.h"
+#include "debug_trace.h"
 #include <Arduino.h>
 #include <LiquidCrystal_I2C.h>
 #include <LoRa.h>
@@ -91,6 +92,9 @@ void serviceDisplay(uint32_t now) {
 // Initialize the serial port, indicators, LCD, and radio.
 void setup() {
   Serial.begin(SERIAL_BAUD);
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_BOOT, 0, 0); // Standard Nano bootloaders can clear MCUSR before sketch setup.
+#endif
   Serial.println(F("# Antenna must be attached before power-up"));
   Serial.println(F("GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms"));
   pinMode(BUZZER_PIN, OUTPUT);
@@ -98,6 +102,10 @@ void setup() {
   lcd.init();
   lcd.backlight();
   if (!radioBegin()) {
+#ifdef GATEWAY_DEBUG
+    traceQueue(TRACE_RADIO_FAIL, 0, 0);
+    traceFlush('G');
+#endif
     Serial.println(F("# LoRa begin failed"));
     lcd.clear();
     lcd.setCursor(0, 0);
@@ -107,7 +115,14 @@ void setup() {
     while (true) {
     }
   }
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_RADIO_OK, 0, 0);
+#endif
   writeReady();
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_LCD, 0, 0);
+  traceFlush('G');
+#endif
 }
 // Process the gateway's fixed-buffer serial commands.
 void serviceCommand() {
@@ -171,19 +186,38 @@ void loop() {
     }
   }
   incoming[length] = '\0';
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_RX, 0, (uint8_t)packetSize);
+#endif
   int16_t rssi = (int16_t)LoRa.packetRssi();
   int8_t snrQuarter = Protocol::snrToQuarter(LoRa.packetSnr());
   uint8_t zone, id;
   uint16_t seq;
   if (!Protocol::parseAlert(incoming, length, zone, id, seq)) {
     badPackets++;
+#ifdef GATEWAY_DEBUG
+    uint8_t reason = length != PACKET_ALERT_BYTES ? 1 : 2;
+    if (length == PACKET_ALERT_BYTES && incoming[6] >= '0' && incoming[6] <= '3' &&
+        incoming[14] >= '0' && incoming[14] <= '9' && incoming[15] >= '0' &&
+        incoming[15] <= '9' && incoming[16] >= '0' && incoming[16] <= '9') {
+      uint16_t rejectedSeq = (uint16_t)(incoming[14] - '0') * 100U +
+                             (uint16_t)(incoming[15] - '0') * 10U + (incoming[16] - '0');
+      if (rejectedSeq < MIN_TRIAL_NUMBER || rejectedSeq > MAX_TRIALS) reason = 3;
+    }
+    traceQueue(reason == 1 ? TRACE_REJECT_LEN : reason == 3 ? TRACE_REJECT_SEQ : TRACE_REJECT_FORMAT,
+               0, reason);
+    traceFlush('G');
+#endif
     return;
   }
   char ack[PACKET_ACK_BYTES + TEXT_TERMINATOR_BYTES];
   Protocol::buildAck(ack, sizeof ack, seq);
   LoRa.beginPacket();
   LoRa.print(ack);
-  LoRa.endPacket();
+  int ackResult = LoRa.endPacket();
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_ACK_TX, seq, ackResult ? 1 : 0);
+#endif
   bool duplicate = previousValid[zone] && previousId[zone] == id && previousSeq[zone] == seq;
   previousValid[zone] = true;
   previousId[zone] = id;
@@ -196,12 +230,18 @@ void loop() {
   lcdSnrQuarter = snrQuarter;
   showingSignalPage = false;
   showAlertPage();
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_LCD, seq, 1);
+#endif
   uint32_t displayUs = (uint32_t)(micros() - tRx);
   uint32_t displayStarted = millis();
   lcdPageAt = displayStarted + LCD_PAGE_MS;
   lcdUntil = displayStarted + LCD_HOLD_MS;
   lcdActive = true;
   digitalWrite(BUZZER_PIN, HIGH);
+#ifdef GATEWAY_DEBUG
+  traceQueue(TRACE_BUZZER, seq, 1);
+#endif
   buzzerUntil = millis() + (zone == 0 ? BUZZER_CAL_MS : BUZZER_ALERT_MS);
   buzzerActive = true;
   Serial.print(millis());
@@ -229,4 +269,7 @@ void loop() {
   Serial.print(displayUs / MILLISECONDS_PER_SECOND);
   Serial.print('.');
   Serial.println((displayUs % MILLISECONDS_PER_SECOND) / DECIMAL_HUNDREDS);
+#ifdef GATEWAY_DEBUG
+  traceFlush('G');
+#endif
 }
