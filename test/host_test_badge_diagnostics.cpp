@@ -117,9 +117,16 @@ bool completeTestBlock() {
 void runWithoutFurtherPressesForThirteenMinutes() {
   hostsim::advanceMs(13UL * 60UL * 1000UL);
   for (uint8_t pass = 0; pass < 80; pass++) {
-    loop();
     if (state == WAIT_ACK) {
       acknowledgeActive();
+    } else if (state == BLOCK_DONE) {
+      hostsim::advanceMs(BLOCK_DONE_MS);
+      loop();
+    } else if (state == TEST_GAP && testBlockActive) {
+      hostsim::setTimeMs(scheduledStart);
+      loop();
+    } else {
+      loop();
     }
     if (!testBlockActive && state == IDLE) {
       break;
