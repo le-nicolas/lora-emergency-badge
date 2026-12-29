@@ -1,0 +1,16 @@
+#G,0,0,BOOT,reset=unknown_bootloader_may_clear_MCUSR
+#G,25,0,RADIO_OK,arg=0
+#G,30002,3,RX,arg=17
+#G,30003,3,REJECT_FORMAT,arg=2
+#G,40002,4,RX,arg=17
+#G,40004,4,ACK_TX,arg=1
+#G,50002,5,RX,arg=17
+#G,50004,5,ACK_TX,arg=1
+#G,60002,6,RX,arg=17
+#G,60004,6,ACK_TX,arg=1
+#G,60020,6,LCD,arg=1
+#G,60021,6,BUZZ,arg=1
+#G,70002,7,RX,arg=17
+#G,70004,7,ACK_TX,arg=1
+#G,70020,7,LCD,arg=1
+#G,70021,7,BUZZ,arg=1

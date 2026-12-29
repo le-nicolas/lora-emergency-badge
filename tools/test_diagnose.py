@@ -1,0 +1,39 @@
+import unittest
+from pathlib import Path
+
+from tools.diagnose import analyze, read_events
+
+
+ROOT = Path(__file__).resolve().parent
+CAPTURES = ROOT / "fixtures_diagnose"
+
+
+class DiagnoseSamples(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.badge = read_events(CAPTURES / "badge_capture.txt", "B")
+        cls.gateway = read_events(CAPTURES / "gateway_capture.txt", "G")
+        cls.results = dict(analyze(cls.badge, cls.gateway))
+
+    def test_badge_no_tx_after_button(self):
+        self.assertEqual(self.results[2][0], "after button acceptance, before TX")
+
+    def test_gateway_did_not_receive(self):
+        self.assertEqual(self.results[1][0], "badge ACK timeout; gateway RX absent")
+
+    def test_gateway_rejected_packet(self):
+        self.assertEqual(self.results[3][0], "gateway packet validation")
+        self.assertIn("REJECT_FORMAT", self.results[3][1])
+
+    def test_ack_missing_at_badge(self):
+        self.assertEqual(self.results[4][0], "gateway ACK sent; badge timed out")
+
+    def test_gateway_output_missing_after_ack(self):
+        self.assertEqual(self.results[5][0], "after ACK, gateway output")
+
+    def test_successful_observed_path(self):
+        self.assertEqual(self.results[7][0], "trial completed through observed stages")
+
+
+if __name__ == "__main__":
+    unittest.main()
