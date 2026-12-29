@@ -225,3 +225,46 @@ Before power-up, check: antenna attached; SX1278 powered at 3.3 V; common ground
 - The battery divider is connected from the battery source to A0 through R1, then from A0 to ground through R2, with equal 100 kΩ defaults.
 - Run the plain C++ protocol tests with `test\run_host_test.ps1` from the project folder.
 - Radio reception, ACK delivery, latency accuracy, LCD response time, button debounce, buzzer timing, and voltage measurement require hardware and remain unverified here.
+
+## Code changes and reasons
+
+This section describes the source-level fixes and diagnostics added after the
+Nano firmware integration review. The changes preserve the packet layouts,
+CSV columns, EEPROM record format, 250-trial limit, no-retry policy, and
+latency timing points.
+
+- **START and TEST mode:** no mode-restoration change was made. The host
+  diagnostic ran the real badge source, started TEST blocks from a MANUAL
+  boot, ended them by completion, `STOP`, and short-press abort, then pressed
+  the button. Each path sent one alert, so the specific suspected failure
+  (“nothing sends”) did not reproduce. `modeTest` remains set by `START`; the
+  post-block button follows the existing TEST interaction.
+- **WALK sequence limit:** when the next zone-0 trial finds sequence 250
+  already used, it now clears `walkMode` before returning to `IDLE`. This
+  allows a later MANUAL press to use the study row path and EEPROM log instead
+  of being treated as WALK output.
+- **Pending CAL/WALK result after STOP:** each started trial now records
+  whether its output is a study, CAL, or WALK row. `finishTrial()` uses that
+  saved per-trial type. This matters because `STOP` clears the run flags while
+  an ACK may still be pending; the result keeps its original format, and the
+  cleared flags prevent another CAL/WALK trial from being scheduled.
+- **PressToTx edge timing:** the first raw edge is latched for the current
+  press and later bounce edges do not replace it. If a contact glitch releases
+  and remains released through the debounce interval, its unused timestamp is
+  cleared. This keeps the measurement anchored to the first press edge while
+  avoiding a stale edge on the next press.
+- **Badge diagnostics:** `test/host_test_badge_diagnostics.cpp` includes and
+  executes `src/badge/main.cpp` with controllable host clock, button, serial,
+  radio, and EEPROM stubs. These are source-level regressions, not a simulated
+  hardware link.
+- **Radio register diagnostic:** `bringup_regversion` resets the radio, enters
+  LoRa sleep mode, reads version register `0x42` 1,000 times, and alternates
+  sync-word register `0x39` writes/readbacks 1,000 times at both 1 MHz and
+  250 kHz SPI. It restores the configured sync word, prints failure counts,
+  and never transmits. A build does not prove the checks pass on a physical
+  radio.
+- **Verification results:** the source-level diagnostics passed all four
+  groups; the protocol test passed 4,048 checks; all six parser tests passed;
+  the consistency checker passed 8/8 checks; and all ten PlatformIO
+  environments built. These results establish host behavior and compilation
+  only. They do not establish hardware operation.
