@@ -35,6 +35,24 @@ EEPROM header/record or buzzer/LCD action as applicable.
 | EEPROM activity appears around a trial | Badge `EEPROM` | Expected counter/header and result-record writes | Match the event to a trial; inspect `DUMP` and `STATUS`. Serial evidence cannot establish power-cut integrity or cell health. |
 | Boot event has no reset detail | `BOOT reset=unknown_bootloader_may_clear_MCUSR` | Nano bootloader reset-cause handling | Use an external reset-cause latch or a bootloader that preserves/reports `MCUSR` if reset classification is required. |
 
+## Remaining review limitations
+
+The following findings were not changed in this pass:
+
+| Limitation | Trigger | Study impact |
+|---|---|---|
+| Lost or late ACK is a badge failure, with no retry | Gateway accepts an alert but its ACK is lost or arrives after the badge's deadline | Gateway and badge observations can disagree; the badge logs failure even though the gateway received the alert. |
+| Gateway state is volatile | Restart the gateway during a session | Per-zone counts and duplicate history restart from zero. |
+| EEPROM writes are not power-fail atomic | Remove power during a header save or a record write, especially when the circular log is full | A torn header can cause counters/log metadata to reset; a torn record can damage an older log entry. |
+| Runtime peripheral failure has no recovery path | Fail radio/SPI communication or wedge the I2C bus | Radio reception can stop silently; an LCD call can block gateway ACK processing. |
+| Continuous serial input can delay polling | Keep serial bytes arriving while a radio packet or ACK is pending | Serial draining can postpone radio service and may contribute to a missed receive window. |
+| Gateway accepts any valid device ID from 00 through 99 | Send a valid alert using an ID other than the configured badge ID | Unexpected devices can be ACKed and counted in gateway totals. |
+| Button boundary behavior is only partly covered | Repeat presses near debounce, long-press, or ACK completion boundaries | Existing host cases do not establish behavior for all electrical bounce and timing patterns. |
+
+Unsigned timer differences appear rollover-safe by inspection, but host tests do
+not cover exact `millis()` or `micros()` rollover boundaries. None of these
+limitations has been hardware verified.
+
 ## Debug build cost and timing
 
 PlatformIO AVR size reports for the tested builds:

@@ -382,6 +382,42 @@ bool bug4() {
   return okay;
 }
 
+bool bug5SetCountWhileAckPending() {
+  bootManual();
+  shortButtonPress();
+  if (state != WAIT_ACK) {
+    return require(false, "manual button press starts a pending trial");
+  }
+  const uint8_t sentBefore = store.sent[FIRST_REAL_ZONE];
+  const uint8_t receivedBefore = store.received[FIRST_REAL_ZONE];
+  serialCommand("SETCOUNT 1 17 19");
+  const bool unchanged = store.sent[FIRST_REAL_ZONE] == sentBefore &&
+                         store.received[FIRST_REAL_ZONE] == receivedBefore;
+  Serial.output.clear();
+  acknowledgeActive();
+  const bool rowMatchesPacket = Serial.output.find("Zone 1,1,") != std::string::npos;
+  return require(unchanged && rowMatchesPacket,
+                 "SETCOUNT is rejected during ACK wait and active trial sequence stays intact");
+}
+
+bool bug6ReceivedCounterLimit() {
+  bootManual();
+  store.sent[FIRST_REAL_ZONE] = MAX_TRIALS - 1;
+  store.received[FIRST_REAL_ZONE] = MAX_TRIALS;
+  shortButtonPress();
+  if (state != WAIT_ACK || activeSeq != MAX_TRIALS) {
+    return require(false, "last allowed trial starts with received counter already at maximum");
+  }
+  acknowledgeActive();
+  bool okay = require(store.received[FIRST_REAL_ZONE] == MAX_TRIALS,
+                      "successful ACK does not increment received counter beyond MAX_TRIALS");
+  store.received[FIRST_REAL_ZONE] = MAX_TRIALS + 1;
+  saveHeader();
+  loadStore();
+  return require(store.received[FIRST_REAL_ZONE] == MAX_TRIALS,
+                 "boot clamps a previously stored received counter above MAX_TRIALS") && okay;
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -400,6 +436,12 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[1], "bug4") == 0) {
     return bug4() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug5") == 0) {
+    return bug5SetCountWhileAckPending() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug6") == 0) {
+    return bug6ReceivedCounterLimit() ? 0 : 1;
   }
   std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
   return 2;

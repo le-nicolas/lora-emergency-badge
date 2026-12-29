@@ -93,6 +93,20 @@ void loadStore() {
     store.zone = FIRST_REAL_ZONE;
     saveHeader();
   }
+  bool countersClamped = false;
+  for (uint8_t z = 0; z < ZONE_COUNT; z++) {
+    if (store.sent[z] > MAX_TRIALS) {
+      store.sent[z] = MAX_TRIALS;
+      countersClamped = true;
+    }
+    if (store.received[z] > MAX_TRIALS) {
+      store.received[z] = MAX_TRIALS;
+      countersClamped = true;
+    }
+  }
+  if (countersClamped) {
+    saveHeader();
+  }
   zone = store.zone;
   if (zone < FIRST_REAL_ZONE || zone > LAST_REAL_ZONE) {
     zone = FIRST_REAL_ZONE;
@@ -376,7 +390,9 @@ void finishTrial(bool got, uint32_t t1) {
     latency = (uint16_t)(t1 - t0);
     onTime = latency <= ON_TIME_LIMIT_MS;
     if (activeZone > 0) {
-      store.received[activeZone]++;
+      if (store.received[activeZone] < MAX_TRIALS) {
+        store.received[activeZone]++;
+      }
       saveHeader();
     }
   } else {
@@ -611,7 +627,7 @@ void handleCommand(char *line) {
     char *a = nextToken(&cursor), *b = nextToken(&cursor), *c = nextToken(&cursor);
     uint16_t z, s, r;
     if (parseUint(a, z) && parseUint(b, s) && parseUint(c, r) && z >= FIRST_REAL_ZONE &&
-        z <= LAST_REAL_ZONE &&
+        z <= LAST_REAL_ZONE && state != WAIT_ACK &&
         s <= MAX_TRIALS && r <= MAX_TRIALS) {
       store.sent[z] = s;
       store.received[z] = r;
