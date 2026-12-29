@@ -30,6 +30,8 @@ uint8_t modeTest = 0, zone = 1;
 uint32_t clockSetAt = 0, clockSetSeconds = 0;
 enum RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE, CAL_GAP, WALK_GAP };
 RunState state = IDLE;
+enum TrialOutput { STUDY_OUTPUT, CAL_OUTPUT, WALK_OUTPUT };
+TrialOutput activeOutput = STUDY_OUTPUT;
 uint32_t t0 = 0, ackDeadline = 0, scheduledStart = 0;
 uint16_t activeSeq = 0, latency = 0, zoneZeroSeq = 0;
 uint8_t activeZone = 1;
@@ -45,7 +47,7 @@ bool commandTooLong = false;
 bool buttonRawLast = false, buttonStable = false, pressActive = false, longHandled = false,
      pressSuppressed = false;
 uint32_t rawEdgeAt = 0, pressStarted = 0, firstEdgeMicros = 0, pressToTx = 0;
-bool pressEdgePending = false;
+bool pressEdgePending = false, pressTimingActive = false;
 uint32_t ledPulseUntil = 0, heartbeatAt = 0, ledSolidUntil = 0;
 uint32_t blockDoneUntil = 0;
 bool ledPulseActive = false, ledSolidActive = false, blockDoneActive = false;
@@ -319,11 +321,13 @@ void beginTrial(uint8_t trialZone, bool includePress) {
   } else {
     if (zoneZeroSeq >= MAX_TRIALS) {
       Serial.println(F("# zone 0 calibration sequence full"));
+      walkMode = false;
       state = IDLE;
       return;
     }
     activeSeq = ++zoneZeroSeq;
   }
+  activeOutput = calMode ? CAL_OUTPUT : (walkMode ? WALK_OUTPUT : STUDY_OUTPUT);
   char packet[PACKET_ALERT_BYTES + TEXT_TERMINATOR_BYTES];
   Protocol::buildAlert(packet, sizeof packet, z, DEVICE_ID, activeSeq);
   uint32_t t0Micros = micros();
@@ -363,7 +367,7 @@ void finishTrial(bool got, uint32_t t1) {
                                SOFTWARE_CLOCK_DAY_SECONDS);
   uint8_t rowZone = activeZone;
   uint8_t rowTrial = activeZone ? store.sent[rowZone] : activeSeq;
-  if (calMode) {
+  if (activeOutput == CAL_OUTPUT) {
     Serial.print(F("CAL,"));
     Serial.print(rowTrial);
     Serial.print(',');
@@ -395,7 +399,7 @@ void finishTrial(bool got, uint32_t t1) {
       Serial.print('-');
     }
     Serial.println();
-  } else if (walkMode) {
+  } else if (activeOutput == WALK_OUTPUT) {
     Serial.print(F("WALK,"));
     Serial.print(millis());
     Serial.print(',');
@@ -696,14 +700,25 @@ void serviceButton() {
     buttonRawLast = raw;
     rawEdgeAt = now;
     if (raw) {
-      firstEdgeMicros = micros();
-      pressEdgePending = true;
+      if (!pressTimingActive) {
+        firstEdgeMicros = micros();
+        pressTimingActive = true;
+      }
       pressSuppressed = pressSuppressed || state == WAIT_ACK;
       setLed(true);
     }
   }
+  if (!raw && !buttonStable && !pressActive &&
+      (uint32_t)(now - rawEdgeAt) >= DEBOUNCE_MS && pressTimingActive) {
+    pressTimingActive = false;
+    firstEdgeMicros = 0;
+  }
   if (raw != buttonStable && (uint32_t)(now - rawEdgeAt) >= DEBOUNCE_MS) {
     buttonStable = raw;
+    if (!buttonStable) {
+      pressTimingActive = false;
+      firstEdgeMicros = 0;
+    }
     if (buttonStable) {
       pressActive = true;
       pressStarted = now;

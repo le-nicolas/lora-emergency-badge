@@ -1,0 +1,318 @@
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "../tools/hostsim/HostSim.h"
+#include "../src/badge/main.cpp"
+
+int __heap_start = 0;
+int *__brkval = 0;
+
+namespace {
+
+bool require(bool condition, const char *message) {
+  if (!condition) {
+    std::printf("FAIL: %s\n", message);
+    return false;
+  }
+  return true;
+}
+
+void bootManual() {
+  hostsim::reset();
+  modeTest = 0;
+  zone = FIRST_REAL_ZONE;
+  clockSetAt = 0;
+  clockSetSeconds = 0;
+  state = IDLE;
+  activeOutput = STUDY_OUTPUT;
+  t0 = 0;
+  ackDeadline = 0;
+  scheduledStart = 0;
+  activeSeq = 0;
+  latency = 0;
+  zoneZeroSeq = 0;
+  activeZone = FIRST_REAL_ZONE;
+  lastRssi = 0;
+  lastSnrQuarter = 0;
+  received = false;
+  onTime = false;
+  blockDone = 0;
+  calRemaining = 0;
+  intervalMs = TEST_INTERVAL_MS;
+  calMode = false;
+  walkMode = false;
+  testBlockActive = false;
+  commandLength = 0;
+  commandTooLong = false;
+  buttonRawLast = false;
+  buttonStable = false;
+  pressActive = false;
+  longHandled = false;
+  pressSuppressed = false;
+  rawEdgeAt = 0;
+  pressStarted = 0;
+  firstEdgeMicros = 0;
+  pressToTx = 0;
+  pressEdgePending = false;
+  pressTimingActive = false;
+  ledPulseUntil = 0;
+  heartbeatAt = 0;
+  ledSolidUntil = 0;
+  blockDoneUntil = 0;
+  ledPulseActive = false;
+  ledSolidActive = false;
+  blockDoneActive = false;
+  errorBlinks = 0;
+  zoneBlinks = 0;
+  blinkAt = 0;
+  ledPhase = false;
+  hostsim::setButtonPressed(false);
+  setup();
+  Serial.output.clear();
+}
+
+void serialCommand(const char *command) {
+  hostsim::queueSerial(std::string(command) + "\n");
+  loop();
+}
+
+void acknowledgeActive() {
+  char packet[PACKET_ACK_BYTES + TEXT_TERMINATOR_BYTES];
+  Protocol::buildAck(packet, sizeof packet, activeSeq);
+  hostsim::injectRadio(packet);
+  loop();
+}
+
+void shortButtonPress() {
+  hostsim::setButtonPressed(true);
+  loop();
+  hostsim::advanceMs(DEBOUNCE_MS);
+  loop();
+  hostsim::setButtonPressed(false);
+  loop();
+  hostsim::advanceMs(DEBOUNCE_MS);
+  loop();
+}
+
+void startTestBlock() {
+  serialCommand("START");
+}
+
+bool completeTestBlock() {
+  startTestBlock();
+  for (uint8_t trial = 1; trial <= TEST_TRIALS; trial++) {
+    if (state != WAIT_ACK) {
+      return false;
+    }
+    acknowledgeActive();
+    if (trial < TEST_TRIALS) {
+      hostsim::setTimeMs(scheduledStart);
+      loop();
+    }
+  }
+  return state == BLOCK_DONE;
+}
+
+bool bug1AfterCompletion() {
+  bootManual();
+  bool okay = require(completeTestBlock(), "TEST block reaches BLOCK_DONE");
+  hostsim::setTimeMs(blockDoneUntil);
+  loop();
+  size_t before = LoRa.txPackets.size();
+  shortButtonPress();
+  bool sent = LoRa.txPackets.size() == before + 1;
+  if (sent) {
+    std::printf("PASS: completion leaves modeTest=%u; button sends one alert\n", modeTest);
+  }
+  return require(okay && sent, "button after TEST completion sends one alert");
+}
+
+bool bug1AfterStop() {
+  bootManual();
+  startTestBlock();
+  serialCommand("STOP");
+  acknowledgeActive();
+  size_t before = LoRa.txPackets.size();
+  shortButtonPress();
+  bool sent = LoRa.txPackets.size() == before + 1;
+  if (sent) {
+    std::printf("PASS: STOP leaves modeTest=%u; button sends one alert\n", modeTest);
+  }
+  return require(sent, "button after STOP sends one alert");
+}
+
+bool bug1AfterAbort() {
+  bootManual();
+  startTestBlock();
+  acknowledgeActive();
+  if (state != TEST_GAP) {
+    return require(false, "first ACK leaves TEST_GAP for short-press abort");
+  }
+  shortButtonPress();
+  size_t before = LoRa.txPackets.size();
+  shortButtonPress();
+  bool sent = LoRa.txPackets.size() == before + 1;
+  if (sent) {
+    std::printf("PASS: abort leaves modeTest=%u; next button sends one alert\n", modeTest);
+  }
+  return require(sent, "button after TEST abort sends one alert");
+}
+
+bool bug1() {
+  bool okay = bug1AfterCompletion();
+  okay = bug1AfterStop() && okay;
+  okay = bug1AfterAbort() && okay;
+  if (okay) {
+    std::puts("NOT REPRODUCED BUG1: all three paths send one alert after a button press");
+  }
+  return okay;
+}
+
+bool bug2() {
+  bootManual();
+  serialCommand("WALK");
+  bool okay = state == WAIT_ACK && activeSeq == 1;
+  for (uint16_t trial = 1; trial <= MAX_TRIALS && okay; trial++) {
+    if (state != WAIT_ACK || activeSeq != trial) {
+      okay = false;
+      break;
+    }
+    acknowledgeActive();
+    if (trial < MAX_TRIALS) {
+      hostsim::setTimeMs(scheduledStart);
+      loop();
+    }
+  }
+  if (!okay) {
+    return require(false, "WALK reaches and ACKs zone-0 sequence 250");
+  }
+  hostsim::setTimeMs(scheduledStart);
+  loop();
+  bool fullStop = state == IDLE && zoneZeroSeq == MAX_TRIALS;
+  size_t before = LoRa.txPackets.size();
+  shortButtonPress();
+  bool manualTrial = LoRa.txPackets.size() == before + 1 && state == WAIT_ACK;
+  Serial.output.clear();
+  acknowledgeActive();
+  bool studyRow = Serial.output.find("Zone 1,") != std::string::npos;
+  bool saved = logCount == 1;
+  bool passed = fullStop && manualTrial && studyRow && saved;
+  std::printf("BUG2 diagnostic: walkMode=%u, study-row=%u, logCount=%u\n",
+              walkMode, studyRow ? 1 : 0, logCount);
+  return require(passed,
+                 "after sequence 250, MANUAL press prints a study row and saves EEPROM row");
+}
+
+bool startPending(bool calibration) {
+  bootManual();
+  serialCommand(calibration ? "CAL 2 1" : "WALK");
+  return state == WAIT_ACK && activeZone == CAL_ZONE;
+}
+
+bool bug3Case(bool calibration, bool ack) {
+  bool okay = startPending(calibration);
+  if (!okay) {
+    return require(false, "CAL/WALK command starts zone-0 trial");
+  }
+  size_t sends = LoRa.txPackets.size();
+  serialCommand("STOP");
+  bool pending = state == WAIT_ACK;
+  Serial.output.clear();
+  if (ack) {
+    acknowledgeActive();
+  } else {
+    hostsim::setTimeMs(ackDeadline);
+    loop();
+  }
+  const char *expectedPrefix = calibration ? "CAL," : "WALK,";
+  const char *unexpectedPrefix = "Zone 0,";
+  bool keepsFormat = Serial.output.find(expectedPrefix) != std::string::npos;
+  bool mislabeled = Serial.output.find(unexpectedPrefix) != std::string::npos;
+  hostsim::advanceMs(10000);
+  loop();
+  bool noSchedule = LoRa.txPackets.size() == sends && state == IDLE;
+  bool passed = pending && keepsFormat && !mislabeled && noSchedule;
+  std::printf("BUG3 %s/%s: format=%s, state=%d, sends=%u\n",
+              calibration ? "CAL" : "WALK", ack ? "ACK" : "timeout",
+              keepsFormat ? "preserved" : "lost", static_cast<int>(state),
+              static_cast<unsigned>(LoRa.txPackets.size()));
+  return require(passed,
+                 "STOP preserves pending CAL/WALK result format and prevents rescheduling");
+}
+
+bool bug3() {
+  bool okay = bug3Case(true, true);
+  okay = bug3Case(true, false) && okay;
+  okay = bug3Case(false, true) && okay;
+  okay = bug3Case(false, false) && okay;
+  return okay;
+}
+
+bool bug4Bounce() {
+  bootManual();
+  hostsim::setButtonPressed(true);
+  loop();
+  uint32_t firstEdge = firstEdgeMicros;
+  hostsim::advanceMs(8);
+  hostsim::setButtonPressed(false);
+  loop();
+  hostsim::advanceMs(5);
+  hostsim::setButtonPressed(true);
+  loop();
+  hostsim::advanceMs(DEBOUNCE_MS);
+  loop();
+  uint32_t elapsedTicks = pressToTx;
+  bool measuredFirstEdge = elapsedTicks >= 400 && firstEdgeMicros == firstEdge;
+  std::printf("BUG4 bounce: first-edge=%lu us, PressToTx=%lu tenths-ms\n",
+              static_cast<unsigned long>(firstEdge),
+              static_cast<unsigned long>(elapsedTicks));
+  return require(measuredFirstEdge,
+                 "PressToTx uses the first raw edge across contact bounce");
+}
+
+bool bug4Glitch() {
+  bootManual();
+  hostsim::setButtonPressed(true);
+  loop();
+  hostsim::advanceMs(10);
+  hostsim::setButtonPressed(false);
+  loop();
+  hostsim::advanceMs(DEBOUNCE_MS);
+  loop();
+  bool clean = firstEdgeMicros == 0 && !pressEdgePending && LoRa.txPackets.empty();
+  std::printf("BUG4 glitch: firstEdgeMicros=%lu, pressEdgePending=%u, tx=%u\n",
+              static_cast<unsigned long>(firstEdgeMicros),
+              pressEdgePending ? 1 : 0,
+              static_cast<unsigned>(LoRa.txPackets.size()));
+  return require(clean, "released glitch clears the unused press timestamp and pending flag");
+}
+
+bool bug4() {
+  bool okay = bug4Bounce();
+  okay = bug4Glitch() && okay;
+  return okay;
+}
+
+}
+
+int main(int argc, char **argv) {
+  if (argc != 2) {
+    std::fprintf(stderr, "usage: host_test_badge_diagnostics SCENARIO\n");
+    return 2;
+  }
+  if (std::strcmp(argv[1], "bug1") == 0) {
+    return bug1() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug2") == 0) {
+    return bug2() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug3") == 0) {
+    return bug3() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug4") == 0) {
+    return bug4() ? 0 : 1;
+  }
+  std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
+  return 2;
+}

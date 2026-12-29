@@ -27,8 +27,11 @@ This is a source-level walkthrough of the Nano repository plus host/build checks
 | `src/bringup_badge_io/main.cpp` | Button, LED, and divider/bandgap sample check (`src/bringup_badge_io/main.cpp:3-34`). |
 | `src/bringup_radio_tx/main.cpp` | Periodic PING and bounded PONG listening check (`src/bringup_radio_tx/main.cpp:8-49`). |
 | `src/bringup_radio_rx/main.cpp` | Packet display and PONG reply check (`src/bringup_radio_rx/main.cpp:4-36`). |
+| `src/bringup_regversion/main.cpp` | Reset-first, non-transmitting SPI version and sync-register check at two clock rates. |
 | `test/host_test_protocol.cpp` | Host tests for protocol builders/parsers and formatters (test source is in this file; runner is below). |
+| `test/host_test_badge_diagnostics.cpp` | Host diagnostics include and call the actual badge `main.cpp` against controllable button, clock, serial, radio, and EEPROM stubs. |
 | `test/run_host_test.ps1` | Builds and executes the host test with g++ (`test/run_host_test.ps1:1-13`). |
+| `test/run_badge_diagnostics.ps1` | Builds and executes four real-source diagnostic groups. |
 | `tools/parse_serial_log.py` | Converts saved serial captures into the four raw-data CSV schemas and prints status lines. |
 | `tools/test_parse_serial_log.py` | Six unittest cases for parser modes, CRLF/BOM, truncation, no-data exit and unmatched trials. |
 | `tools/fixtures/` | Small parser fixtures, including CRLF/BOM and a WALK line interrupted by reset text. |
@@ -37,7 +40,7 @@ This is a source-level walkthrough of the Nano repository plus host/build checks
 | `tools/consistency_check.py` | New source/parser/README/workbook consistency checks C1-C8. |
 | `tools/lora_airtime.py` | New reproducible Semtech airtime calculation for 17-byte alert and 8-byte ACK. |
 | `tools/e2e_rehearsal.py`, `tools/fixtures_e2e/` | New deterministic E1 synthetic captures, parser outputs and a copy of the workbook populated with those outputs. |
-| `tools/hostsim/` | New no-op compile stubs for the partial E2 syntax-check attempt. |
+| `tools/hostsim/` | Host controls for syntax compilation and source-level badge diagnostics; this is not a hardware emulator. |
 | `docs/SYSTEM_WALKTHROUGH.md`, `docs/TRACEABILITY.csv`, `docs/DEBUG_PLAYBOOK.md` | New evidence walkthrough, requirement matrix and debugging guide. |
 | `docs/Calibration_Log_Template.xlsx` | Supplied workbook; contains Cover, Summary, Criteria, and raw/check sheets (workbook sheet list read with openpyxl). |
 | `docs/lora_badge_wiring.html` | Supplied wiring diagram and power/shifter descriptions; its JS includes `D9`, `RST`, etc. (`docs/lora_badge_wiring.html:114,118,130-134,162-185`). |
@@ -47,14 +50,14 @@ The supplied workbook, HTML wiring guide, and brief are present as untracked inp
 
 ## A2. Build map
 
-`platformio.ini:4-11` selects Arduino on `atmelavr`, default `nanoatmega328new`, and dependencies `sandeepmistry/LoRa@0.8.0` and `marcoschwartz/LiquidCrystal_I2C@1.1.4`. The `atmelavr` platform itself is not pinned. The run below resolved PlatformIO Atmel AVR 5.3.0 and Arduino AVR framework 5.4.0. `badge_oldboot` and `gateway_oldboot` inherit their base filters and change board to `nanoatmega328` (`platformio.ini:16-25`); the five bring-up environments each select their same-named folder (`platformio.ini:27-40`).
+`platformio.ini:4-11` selects Arduino on `atmelavr`, default `nanoatmega328new`, and dependencies `sandeepmistry/LoRa@0.8.0` and `marcoschwartz/LiquidCrystal_I2C@1.1.4`. The `atmelavr` platform itself is not pinned. The run below resolved PlatformIO Atmel AVR 5.3.0 and Arduino AVR framework 5.4.0. `badge_oldboot` and `gateway_oldboot` inherit their base filters and change board to `nanoatmega328` (`platformio.ini:16-25`); the six bring-up environments each select their same-named folder (`platformio.ini:27-45`).
 
-Command run: `py -m platformio run -e badge -e badge_oldboot -e gateway -e gateway_oldboot -e bringup_i2c -e bringup_lcd_buzzer -e bringup_badge_io -e bringup_radio_tx -e bringup_radio_rx`.
+Command run: `py -m platformio run -e badge -e badge_oldboot -e gateway -e gateway_oldboot -e bringup_i2c -e bringup_lcd_buzzer -e bringup_badge_io -e bringup_radio_tx -e bringup_radio_rx -e bringup_regversion`.
 
 | Environment | Source folder from filter | Result | RAM / flash bytes from real output |
 |---|---|---:|---:|
-| `badge` | `src/badge/` (`platformio.ini:13-14`) | SUCCESS | 422 / 13,770 |
-| `badge_oldboot` | inherited badge filter (`platformio.ini:16-18`) | SUCCESS | 422 / 13,770 |
+| `badge` | `src/badge/` (`platformio.ini:13-14`) | SUCCESS | 425 / 14,022 |
+| `badge_oldboot` | inherited badge filter (`platformio.ini:16-18`) | SUCCESS | 425 / 14,022 |
 | `gateway` | `src/gateway/` (`platformio.ini:20-21`) | SUCCESS | 629 / 11,004 |
 | `gateway_oldboot` | inherited gateway filter (`platformio.ini:23-25`) | SUCCESS | 629 / 11,004 |
 | `bringup_i2c` | `src/bringup_i2c/` (`platformio.ini:27-28`) | SUCCESS | 404 / 3,700 |
@@ -62,13 +65,14 @@ Command run: `py -m platformio run -e badge -e badge_oldboot -e gateway -e gatew
 | `bringup_badge_io` | `src/bringup_badge_io/` (`platformio.ini:33-34`) | SUCCESS | 204 / 4,174 |
 | `bringup_radio_tx` | `src/bringup_radio_tx/` (`platformio.ini:36-37`) | SUCCESS | 322 / 5,976 |
 | `bringup_radio_rx` | `src/bringup_radio_rx/` (`platformio.ini:39-40`) | SUCCESS | 312 / 5,752 |
+| `bringup_regversion` | `src/bringup_regversion/` (`platformio.ini:42-43`) | SUCCESS | 246 / 3,246 |
 
 These are compile/link/size results only. They do not show the radio or attached hardware working.
 
-Compared with the prior run, badge flash increased by 52 bytes (13,718 to
-13,770) while RAM stayed at 422 bytes. The changed debounce/press dispatch and
-MANUAL-only long-press suppression account for the rebuilt badge code; other
-environment sizes were unchanged.
+Compared with the previous application build, the badge increased by 3 RAM
+bytes (422 to 425) and 252 flash bytes (13,770 to 14,022) from the per-trial
+output mode and first-press-edge state. The five existing bring-up and gateway
+sizes remained unchanged; `bringup_regversion` is a new environment.
 
 ## A3. Hardware map
 

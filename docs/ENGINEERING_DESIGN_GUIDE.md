@@ -198,7 +198,7 @@ Verification is layered so each tool answers a different question:
    and joins between badge and gateway records.
 3. **Consistency checks** compare firmware constants, printed headers,
    command documentation, parser columns, and workbook criteria.
-4. **PlatformIO builds** compile and link all nine configured environments
+4. **PlatformIO builds** compile and link all ten configured environments
    and report static RAM/flash use.
 5. **Bench checks** are still needed for RF delivery, actual ACK timing,
    button behavior, display and buzzer operation, power integrity, battery
@@ -219,8 +219,8 @@ radios or user interface work. For source-level timing and state details, see
   counters, commands, measurements, and EEPROM ring.
 - `src/gateway/main.cpp`: packet polling/validation, ACK, LCD, buzzer, gateway
   counts, duplicate tracking, and commands.
-- `src/bringup_*/main.cpp`: focused I2C, display/buzzer, badge I/O, and radio
-  checks.
+- `src/bringup_*/main.cpp`: focused I2C, display/buzzer, badge I/O, radio, and
+  non-transmitting SPI register checks.
 - `tools/parse_serial_log.py`: serial capture to workbook-shaped CSV.
 - `tools/consistency_check.py`: source, documentation, parser, and workbook
   consistency checks.

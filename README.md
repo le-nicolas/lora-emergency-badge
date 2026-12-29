@@ -9,9 +9,11 @@ This project contains firmware for one Arduino Nano badge and one Nano gateway u
 - `include/radio.h`: the shared `radioBegin()` setup used by both units and the radio bring-up sketches.
 - `src/badge/main.cpp`: MANUAL/TEST operation, button handling, counters, serial commands, clock, and EEPROM backup.
 - `src/gateway/main.cpp`: polling receiver, ACK transmitter, LCD/buzzer, counters, duplicate detection, and commands.
-- `src/bringup_*/main.cpp`: five separate hardware bring-up programs.
+- `src/bringup_*/main.cpp`: six separate hardware bring-up programs, including the SPI register-version diagnostic.
 - `test/host_test_protocol.cpp`: plain C++ protocol and formatting assertions.
+- `test/host_test_badge_diagnostics.cpp`: host diagnostics that include and call the real badge source.
 - `test/run_host_test.ps1`: compile and run the host protocol tests from the project folder.
+- `test/run_badge_diagnostics.ps1`: compile the actual badge source against controllable host stubs and run four behavior-diagnostic groups.
 - `docs/ENGINEERING_DESIGN_GUIDE.md`: from-scratch architecture, packet, timing, state, storage, and verification walkthrough with a system diagram.
 
 PlatformIO uses `sandeepmistry/LoRa` 0.8.0 and `marcoschwartz/LiquidCrystal_I2C` 1.1.4. The registry names resolved successfully during the build.
@@ -79,6 +81,8 @@ python -m platformio run -e bringup_radio_tx
 python -m platformio run -e bringup_radio_tx -t upload
 python -m platformio run -e bringup_radio_rx
 python -m platformio run -e bringup_radio_rx -t upload
+python -m platformio run -e bringup_regversion
+python -m platformio run -e bringup_regversion -t upload
 ```
 
 Use `badge` and `gateway` for Nano boards with the new bootloader. If upload synchronization fails on an older Nano bootloader, choose the matching `_oldboot` environment. The bring-up environments use the new bootloader board definition.
@@ -113,6 +117,8 @@ At 57600 baud, send one uppercase command per line:
 
 `CAL` accepts 1–250 trials and an interval of at least one second. The protocol sequence field limits a single calibration or WALK run to 250 packets; after that the zone-0 sequence is full and another run requires restarting CAL/WALK.
 
+When WALK uses zone-0 sequence 250, it stops and clears its active flag. A later MANUAL button press therefore produces a normal study-format row and EEPROM record. If `STOP` is received while a CAL or WALK alert is awaiting its ACK, that pending result keeps its CAL/WALK row format, and no next trial is scheduled.
+
 ## Operator procedure
 
 1. Use `CAL` for calibration trials (for example, `CAL 10 5`). Use `WALK` only as a separate exploratory walk test, not as the calibration run.
@@ -130,7 +136,7 @@ Each EEPROM record is 12 bytes: zone (1), trial (1), time-of-day seconds (3), la
 
 The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. For a valid alert, it transmits the ACK before the alert-specific LCD update, buzzer activation, and CSV row. The loop services any due LCD page and serial commands before calling `parsePacket()`. After a valid alert, LCD page 1 immediately shows `Alert Received!` and the alert identity; page 2 shows `RSSI: ... dBm` and `SNR: ... dB`. The pages alternate every `LCD_PAGE_MS` (3000 ms) for `LCD_HOLD_MS` (12000 ms), then return to `Gateway Ready` / `Waiting Alert`. A new valid alert restarts page 1. `RxToDisplay_ms` measures only completion of the page 1 update, from the first `parsePacket()` return with a packet; it includes the ACK airtime.
 
-On the badge, `PressToTx_ms` is the time from the first raw button edge, before debounce, to immediately before `LoRa.beginPacket()`. It is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`. MANUAL transmits at the debounced press, so the measurement includes debounce and the pre-transmit EEPROM save, not the user's hold time.
+On the badge, `PressToTx_ms` is the time from the first raw button edge of the press, before debounce, to immediately before `LoRa.beginPacket()`. Contact bounce during debounce does not replace that first edge. A released glitch that remains released through debounce clears the unused edge. The value is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`. MANUAL transmits at the debounced press, so the measurement includes debounce and the pre-transmit EEPROM save, not the user's hold time.
 
 Estimate end-to-end time as **PressToTx + alert airtime + RxToDisplay**. Alert airtime is about 51 ms by calculation for this packet and radio configuration; it is not a measured value. ACK airtime is included in `RxToDisplay_ms`.
 
@@ -176,26 +182,29 @@ At close range, record 25 MANUAL presses and the associated badge and gateway ro
 Final compile command:
 
 ```powershell
-python -m platformio run -e badge -e badge_oldboot -e gateway -e gateway_oldboot -e bringup_i2c -e bringup_lcd_buzzer -e bringup_badge_io -e bringup_radio_tx -e bringup_radio_rx
+python -m platformio run -e badge -e badge_oldboot -e gateway -e gateway_oldboot -e bringup_i2c -e bringup_lcd_buzzer -e bringup_badge_io -e bringup_radio_tx -e bringup_radio_rx -e bringup_regversion
 ```
 
-Result: all nine environments succeeded both before and after the source reformat. RAM and flash/program sizes were unchanged:
+Result: all ten environments succeeded after the diagnostic was added. The current RAM and flash/program sizes are:
 
-| Environment | Before RAM / flash | After RAM / flash |
-|---|---:|---:|
-| `badge` | 414 / 13,532 | 414 / 13,532 |
-| `badge_oldboot` | 414 / 13,532 | 414 / 13,532 |
-| `gateway` | 626 / 10,958 | 626 / 10,958 |
-| `gateway_oldboot` | 626 / 10,958 | 626 / 10,958 |
-| `bringup_i2c` | 404 / 3,700 | 404 / 3,700 |
-| `bringup_lcd_buzzer` | 255 / 3,396 | 255 / 3,396 |
-| `bringup_badge_io` | 204 / 4,174 | 204 / 4,174 |
-| `bringup_radio_tx` | 322 / 5,976 | 322 / 5,976 |
-| `bringup_radio_rx` | 312 / 5,752 | 312 / 5,752 |
+| Environment | RAM / flash (bytes) |
+|---|---:|
+| `badge` | 425 / 14,022 |
+| `badge_oldboot` | 425 / 14,022 |
+| `gateway` | 629 / 11,004 |
+| `gateway_oldboot` | 629 / 11,004 |
+| `bringup_i2c` | 404 / 3,700 |
+| `bringup_lcd_buzzer` | 255 / 3,396 |
+| `bringup_badge_io` | 204 / 4,174 |
+| `bringup_radio_tx` | 322 / 5,976 |
+| `bringup_radio_rx` | 312 / 5,752 |
+| `bringup_regversion` | 246 / 3,246 |
 
 All C++ source and header files were reformatted with one statement per line, braces on control-flow blocks, lines under 100 characters, and a short comment on each function. The format-only pass did not change measured RAM or flash usage.
 
 Run the host protocol tests from the project folder with `test\run_host_test.ps1`. The script compiles with `g++ -std=c++11 -Wall -Wextra` and runs the resulting executable. No radio, LCD, buzzer, button, battery, or timing behavior has been hardware-tested.
+
+Run the source-level behavior diagnostics with `test\run_badge_diagnostics.ps1`. It compiles `src/badge/main.cpp` into a host harness and supplies controllable clock, button, serial, radio, and EEPROM interfaces. This exercises firmware code; it is not a hardware emulator.
 
 ## Bring-up order and hardware checklist
 
@@ -203,7 +212,8 @@ Run the host protocol tests from the project folder with `test\run_host_test.ps1
 2. Run `bringup_lcd_buzzer`; confirm LCD text and a 200 ms buzzer beep every two seconds.
 3. Run `bringup_badge_io`; confirm button state, LED toggle, and battery reading.
 4. Run `bringup_radio_rx` and `bringup_radio_tx` on separate units; check packet text, RSSI/SNR, and PONG replies.
-5. Install the badge and gateway firmware and check one manual alert, matching ACK, LCD update, buzzer, and both CSV streams.
+5. Run `bringup_regversion`; it resets the radio, performs SPI-only version and sync-word register checks at 1 MHz and 250 kHz, and reports failure counts. It does not transmit.
+6. Install the badge and gateway firmware and check one manual alert, matching ACK, LCD update, buzzer, and both CSV streams.
 
 Before power-up, check: antenna attached; SX1278 powered at 3.3 V; common ground; level shifter on Nano D9/D10/D11/D13 radio signals; direct D3 DIO0 and D12 MISO; no 5 V radio input; correct button pull-up wiring; LED series resistor; battery divider orientation and values; LCD address and A4/A5 wiring; buzzer polarity; and serial monitor at 57600 baud.
 

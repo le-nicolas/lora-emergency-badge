@@ -3,6 +3,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iomanip>
+#include <sstream>
+#include <string>
 
 #define HIGH 1
 #define LOW 0
@@ -21,22 +24,69 @@ extern volatile uint16_t ADC;
 
 class HostSerial {
  public:
+  std::string output;
+  std::string input;
+  size_t inputPosition;
+
+  HostSerial() : inputPosition(0) {}
   void begin(uint32_t) {}
-  int available() { return 0; }
-  int read() { return -1; }
+  int available() const { return static_cast<int>(input.size() - inputPosition); }
+  int read() {
+    return inputPosition < input.size()
+               ? static_cast<unsigned char>(input[inputPosition++])
+               : -1;
+  }
+
   template <typename T>
-  size_t print(const T &) { return 0; }
-  size_t print(const char *) { return 0; }
-  size_t print(char) { return 0; }
-  size_t print(float, int) { return 0; }
-  size_t print(double, int) { return 0; }
-  size_t print(uint8_t, int) { return 0; }
+  size_t print(const T &value) {
+    std::ostringstream stream;
+    stream << value;
+    return append(stream.str());
+  }
+  size_t print(const char *value) { return append(value ? value : ""); }
+  size_t print(char value) { return append(std::string(1, value)); }
+  size_t print(int8_t value) { return print(static_cast<int>(value)); }
+  size_t print(uint8_t value) { return print(static_cast<unsigned int>(value)); }
+  size_t print(float value, int places) { return printFloat(value, places); }
+  size_t print(double value, int places) { return printFloat(value, places); }
+  size_t print(uint8_t value, int base) {
+    if (base == HEX) {
+      std::ostringstream stream;
+      stream << std::uppercase << std::hex << static_cast<unsigned int>(value);
+      return append(stream.str());
+    }
+    return print(value);
+  }
+
   template <typename T>
-  size_t println(const T &) { return 0; }
-  size_t println() { return 0; }
-  size_t println(float, int) { return 0; }
-  size_t println(double, int) { return 0; }
-  size_t println(uint8_t, int) { return 0; }
+  size_t println(const T &value) {
+    size_t count = print(value);
+    return count + append("\r\n");
+  }
+  size_t println() { return append("\r\n"); }
+  size_t println(uint8_t value, int base) {
+    size_t count = print(value, base);
+    return count + append("\r\n");
+  }
+  size_t println(float value, int places) {
+    size_t count = print(value, places);
+    return count + append("\r\n");
+  }
+  size_t println(double value, int places) {
+    size_t count = print(value, places);
+    return count + append("\r\n");
+  }
+
+ private:
+  size_t append(const std::string &value) {
+    output += value;
+    return value.size();
+  }
+  size_t printFloat(double value, int places) {
+    std::ostringstream stream;
+    stream << std::fixed << std::setprecision(places) << value;
+    return append(stream.str());
+  }
 };
 
 extern HostSerial Serial;

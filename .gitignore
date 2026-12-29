@@ -2,4 +2,5 @@
 .vscode/
 test/host_test_protocol.exe
 test/host_test_protocol
+test/host_test_badge_diagnostics.exe
 __pycache__/

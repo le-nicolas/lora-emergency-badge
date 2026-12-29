@@ -406,16 +406,16 @@ def check_c8():
             if re.search(r"\bdelay\s*\(", line):
                 delays.append((relative, number, line.strip()))
     detail_delays = {
-        ("src/badge/main.cpp", 104): "2 ms ADC reference settling in readVcc; invoked by BATT/STATUS",
-        ("src/badge/main.cpp", 824): "50 ms boot settle before mode sampling",
-        ("src/badge/main.cpp", 836): "failure indication LED high interval after radio init fails",
-        ("src/badge/main.cpp", 838): "failure indication LED low interval after radio init fails",
-        ("src/badge/main.cpp", 843): "startup mode flash high interval",
-        ("src/badge/main.cpp", 846): "gap between startup mode flashes",
+        ("src/badge/main.cpp", 106): "2 ms ADC reference settling in readVcc; invoked by BATT/STATUS",
+        ("src/badge/main.cpp", 839): "50 ms boot settle before mode sampling",
+        ("src/badge/main.cpp", 851): "failure indication LED high interval after radio init fails",
+        ("src/badge/main.cpp", 853): "failure indication LED low interval after radio init fails",
+        ("src/badge/main.cpp", 858): "startup mode flash high interval",
+        ("src/badge/main.cpp", 861): "gap between startup mode flashes",
         ("src/bringup_badge_io/main.cpp", 6): "2 ms ADC reference settling in periodic bring-up sample",
     }
     allowed_runtime_delays = {
-        ("src/badge/main.cpp", 104):
+        ("src/badge/main.cpp", 106):
             "BATT/STATUS bandgap ADC reference settling (2 ms measurement setup)",
         ("src/bringup_badge_io/main.cpp", 6):
             "bring-up ADC reference settling (2 ms measurement setup)",
@@ -431,7 +431,7 @@ def check_c8():
     unallowed_loop_delays = [
         (path, line)
         for path, line, _ in delays
-        if (path, line) in (("src/badge/main.cpp", 104), ("src/bringup_badge_io/main.cpp", 6))
+        if (path, line) in (("src/badge/main.cpp", 106), ("src/bringup_badge_io/main.cpp", 6))
         and (path, line) not in allowed_runtime_delays
     ]
     passed = no_dynamic and no_unclassified and no_radio_delay and not unallowed_loop_delays
