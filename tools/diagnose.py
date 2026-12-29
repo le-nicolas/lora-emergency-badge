@@ -52,7 +52,7 @@ def explain(trial: int, badge: list[Event], gateway: list[Event]) -> tuple[str, 
         if "ACK_TIMEOUT" in bc:
             return "badge ACK timeout; gateway RX absent", "The badge timed out and no matching gateway RX was captured.", "Check both captures first; then inspect RF path, gateway radio, and badge TX. Evidence cannot separate RF loss from gateway capture/reset."
         return "after badge TX; gateway RX not yet observed", "Badge TX was recorded, but no matching gateway receive event is present.", "Check gateway capture continuity, radio init, RF path, and trial number. Hardware and software loss are not separable from this evidence."
-    if "REJECT" in gc:
+    if any(code.startswith("REJECT") for code in gc):
         rejection = next((event for event in g if event.code.startswith("REJECT")), None)
         reason = rejection.extra if rejection else ""
         return "gateway packet validation", f"Gateway received the trial and rejected it ({reason or rejection.code if rejection else 'reason unavailable'}).", "Inspect packet length/bytes and compare badge TX output with the protocol format."
