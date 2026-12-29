@@ -8,19 +8,23 @@ serial port at 57600 baud and pass the two files to:
 python tools/diagnose.py --badge badge.txt --gateway gateway.txt
 ```
 
-Events use `#B,ms,trial,CODE,...` for the badge and
-`#G,ms,trial,CODE,...` for the gateway. `ms` is local uptime, not synchronized
-between boards. `trial` is the packet sequence; startup events use zero. The
-badge queues stage events and prints them after its ACK or timeout result. The
-gateway queues valid packet events and prints only after sending its ACK.
-Malformed packets are reported after rejection. No dynamic `String` is used.
+Events use `#B,ms,Zzone,Ttrial,CODE,...` for the badge and
+`#G,ms,Zzone,Ttrial,CODE,...` for the gateway. `Z-` means the event has no
+trial zone. `ms` is local uptime, not synchronized between boards. Startup
+events use trial zero. The analyzer starts a new boot segment at every `BOOT`
+event independently for each capture. It correlates by zone and trial only
+when those values occur in one boot segment per device; repeated zone/trial
+pairs across reboot segments are reported as ambiguous. The badge queues stage
+events and prints them after its ACK or timeout result. The gateway queues
+valid packet events and prints only after sending its ACK. Malformed packets
+are reported after rejection. No dynamic `String` is used.
 
 `BOOT reset=unknown_bootloader_may_clear_MCUSR` means the sketch cannot
 reliably identify reset cause: a standard Nano bootloader may clear `MCUSR`
 before `setup()`. `TRACE_DROP` means the fixed event queue filled; do not infer
 that omitted stages did not happen. `arg` is a compact detail: packet length for
-RX/reject events, 1/0 for TX result, zone for badge TX start, and 1/0 for
-EEPROM header/record or buzzer/LCD action as applicable.
+RX/reject events, 1/0 for TX result, and 1/0 for EEPROM header/record or
+buzzer/LCD action as applicable. Zone is in the `Z` field.
 
 ## Symptoms and checks
 
@@ -60,13 +64,14 @@ PlatformIO AVR size reports for the tested builds:
 | Image | SRAM | Flash |
 |---|---:|---:|
 | badge | 426 B | 14,060 B |
-| badge_debug | 576 B | 14,868 B |
+| badge_debug | 598 B | 15,072 B |
 | gateway | 629 B | 11,004 B |
-| gateway_debug | 777 B | 12,042 B |
+| gateway_debug | 799 B | 12,180 B |
 
-The badge debug image adds 150 B SRAM and the gateway debug image adds 148 B.
-The trace queue itself reserves 12 records of 8 bytes plus two one-byte
-counters (98 B); the remainder is debug-only state/compiler layout. Queue calls add timestamp and memory-write work but do
+The badge debug image adds 172 B SRAM and the gateway debug image adds 170 B.
+The trace queue itself reserves 12
+records of 9 bytes plus two one-byte counters (110 B); the remainder is
+debug-only state/compiler layout. Queue calls add timestamp and memory-write work but do
 not write serial data in the badge's `t0` to `t1` interval or between gateway
 receive and ACK. On a 16 MHz ATmega328P, timestamping and enqueuing one event is
 estimated at roughly 5–15 microseconds. Badge `TX_START` enqueue occurs after

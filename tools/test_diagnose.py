@@ -1,7 +1,10 @@
 import unittest
 from pathlib import Path
 
-from tools.diagnose import analyze, explain, read_events
+if __package__:
+    from .diagnose import analyze, explain, read_events
+else:
+    from diagnose import analyze, explain, read_events
 
 
 ROOT = Path(__file__).resolve().parent
@@ -13,7 +16,7 @@ class DiagnoseSamples(unittest.TestCase):
     def setUpClass(cls):
         cls.badge = read_events(CAPTURES / "badge_capture.txt", "B")
         cls.gateway = read_events(CAPTURES / "gateway_capture.txt", "G")
-        cls.results = dict(analyze(cls.badge, cls.gateway))
+        cls.results = {group.trial: result for group, result in analyze(cls.badge, cls.gateway)}
 
     def test_badge_no_tx_after_button(self):
         self.assertEqual(self.results[2][0], "after button acceptance, before TX")
@@ -40,6 +43,19 @@ class DiagnoseSamples(unittest.TestCase):
     def test_radio_initialization_failure(self):
         failed_boot = read_events(CAPTURES / "badge_radio_fail.txt", "B")
         self.assertEqual(explain(0, failed_boot, [])[0], "badge radio initialization")
+
+    def test_same_trial_number_in_different_zones_stays_separate(self):
+        badge = read_events(CAPTURES / "zone_collision_badge.txt", "B")
+        groups = analyze(badge, [])
+        keys = [(group.zone, group.trial) for group, _result in groups]
+        self.assertEqual(keys, [(1, 1), (2, 1)])
+
+    def test_same_zone_and_trial_after_reboot_stays_in_separate_groups(self):
+        badge = read_events(CAPTURES / "reboot_collision_badge.txt", "B")
+        groups = analyze(badge, [])
+        keys = [(group.badge_reboot, group.zone, group.trial) for group, _result in groups]
+        self.assertEqual(keys, [(0, 1, 1), (1, 1, 1)])
+        self.assertTrue(all(result[0] == "reboot correlation ambiguous" for _group, result in groups))
 
 
 if __name__ == "__main__":

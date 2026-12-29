@@ -76,7 +76,7 @@ void serviceDisplay(uint32_t now) {
   if (lcdActive && (int32_t)(now - lcdUntil) >= 0) {
     writeReady();
 #ifdef GATEWAY_DEBUG
-    traceQueue(TRACE_LCD, lcdSeq, 0);
+    traceQueue(TRACE_LCD, lcdSeq, 0, lcdZone);
 #endif
     lcdActive = false;
     lcdPageAt = 0;
@@ -90,7 +90,7 @@ void serviceDisplay(uint32_t now) {
       showAlertPage();
     }
 #ifdef GATEWAY_DEBUG
-    traceQueue(TRACE_LCD, lcdSeq, showingSignalPage ? 2 : 1);
+    traceQueue(TRACE_LCD, lcdSeq, showingSignalPage ? 2 : 1, lcdZone);
 #endif
     lcdPageAt += LCD_PAGE_MS;
   }
@@ -176,7 +176,7 @@ void loop() {
   if (buzzerActive && (int32_t)(now - buzzerUntil) >= 0) {
     digitalWrite(BUZZER_PIN, LOW);
 #ifdef GATEWAY_DEBUG
-    traceQueue(TRACE_BUZZER, lcdSeq, 0);
+  traceQueue(TRACE_BUZZER, lcdSeq, 0, lcdZone);
 #endif
     buzzerActive = false;
   }
@@ -208,22 +208,24 @@ void loop() {
 #ifdef GATEWAY_DEBUG
     uint8_t reason = length != PACKET_ALERT_BYTES ? 1 : 2;
     uint16_t rejectedSeq = 0;
+    uint8_t rejectedZone = 255;
     if (length == PACKET_ALERT_BYTES && incoming[6] >= '0' && incoming[6] <= '3' &&
         incoming[14] >= '0' && incoming[14] <= '9' && incoming[15] >= '0' &&
         incoming[15] <= '9' && incoming[16] >= '0' && incoming[16] <= '9') {
+      rejectedZone = (uint8_t)(incoming[6] - '0');
       rejectedSeq = (uint16_t)(incoming[14] - '0') * 100U +
                     (uint16_t)(incoming[15] - '0') * 10U + (incoming[16] - '0');
       if (rejectedSeq < MIN_TRIAL_NUMBER || rejectedSeq > MAX_TRIALS) reason = 3;
     }
-    traceQueue(TRACE_RX, rejectedSeq, (uint8_t)packetSize);
+    traceQueue(TRACE_RX, rejectedSeq, (uint8_t)packetSize, rejectedZone);
     traceQueue(reason == 1 ? TRACE_REJECT_LEN : reason == 3 ? TRACE_REJECT_SEQ : TRACE_REJECT_FORMAT,
-               rejectedSeq, reason);
+               rejectedSeq, reason, rejectedZone);
     traceFlush('G');
 #endif
     return;
   }
 #ifdef GATEWAY_DEBUG
-  traceQueue(TRACE_RX, seq, (uint8_t)packetSize);
+  traceQueue(TRACE_RX, seq, (uint8_t)packetSize, zone);
 #endif
   char ack[PACKET_ACK_BYTES + TEXT_TERMINATOR_BYTES];
   Protocol::buildAck(ack, sizeof ack, seq);
@@ -231,7 +233,7 @@ void loop() {
   LoRa.print(ack);
 #ifdef GATEWAY_DEBUG
   int ackResult = LoRa.endPacket();
-  traceQueue(TRACE_ACK_TX, seq, ackResult ? 1 : 0);
+  traceQueue(TRACE_ACK_TX, seq, ackResult ? 1 : 0, zone);
 #else
   LoRa.endPacket();
 #endif
@@ -248,7 +250,7 @@ void loop() {
   showingSignalPage = false;
   showAlertPage();
 #ifdef GATEWAY_DEBUG
-  traceQueue(TRACE_LCD, seq, 1);
+  traceQueue(TRACE_LCD, seq, 1, zone);
 #endif
   uint32_t displayUs = (uint32_t)(micros() - tRx);
   uint32_t displayStarted = millis();
@@ -257,7 +259,7 @@ void loop() {
   lcdActive = true;
   digitalWrite(BUZZER_PIN, HIGH);
 #ifdef GATEWAY_DEBUG
-  traceQueue(TRACE_BUZZER, seq, 1);
+  traceQueue(TRACE_BUZZER, seq, 1, zone);
 #endif
   buzzerUntil = millis() + (zone == 0 ? BUZZER_CAL_MS : BUZZER_ALERT_MS);
   buzzerActive = true;

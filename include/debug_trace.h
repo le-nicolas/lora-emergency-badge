@@ -15,6 +15,7 @@ struct TraceRecord {
   uint16_t trial;
   uint8_t code;
   uint8_t arg;
+  uint8_t zone;
 };
 
 static const uint8_t TRACE_CAPACITY = 12;
@@ -44,7 +45,7 @@ inline const __FlashStringHelper *traceName(uint8_t code) {
   }
 }
 
-inline void traceQueue(uint8_t code, uint16_t trial, uint8_t arg = 0) {
+inline void traceQueue(uint8_t code, uint16_t trial, uint8_t arg = 0, uint8_t zone = 255) {
   if (traceCount >= TRACE_CAPACITY) {
     if (traceDropped != 255) ++traceDropped;
     return;
@@ -54,13 +55,16 @@ inline void traceQueue(uint8_t code, uint16_t trial, uint8_t arg = 0) {
   r.trial = trial;
   r.code = code;
   r.arg = arg;
+  r.zone = zone;
 }
 
 inline void traceFlush(char role) {
   for (uint8_t i = 0; i < traceCount; ++i) {
     const TraceRecord &r = traceRecords[i];
     Serial.print('#'); Serial.print(role); Serial.print(','); Serial.print(r.ms);
-    Serial.print(','); Serial.print(r.trial); Serial.print(','); Serial.print(traceName(r.code));
+    Serial.print(",Z");
+    if (r.zone > LAST_REAL_ZONE) Serial.print('-'); else Serial.print(r.zone);
+    Serial.print(",T"); Serial.print(r.trial); Serial.print(','); Serial.print(traceName(r.code));
     if (r.code == TRACE_BOOT) {
       Serial.println(F(",reset=unknown_bootloader_may_clear_MCUSR"));
     } else {
@@ -69,7 +73,7 @@ inline void traceFlush(char role) {
   }
   if (traceDropped) {
     Serial.print('#'); Serial.print(role); Serial.print(','); Serial.print(millis());
-    Serial.print(",0,TRACE_DROP,arg="); Serial.println(traceDropped);
+    Serial.print(",Z-,T0,TRACE_DROP,arg="); Serial.println(traceDropped);
   }
   traceCount = 0;
   traceDropped = 0;

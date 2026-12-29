@@ -1,0 +1,8 @@
+#B,0,Z-,T0,BOOT,reset=unknown_bootloader_may_clear_MCUSR
+#B,22,Z-,T0,RADIO_OK,arg=0
+#B,100,Z1,T1,TX_START,arg=1
+#B,5100,Z1,T1,ACK_TIMEOUT,arg=0
+#B,0,Z-,T0,BOOT,reset=unknown_bootloader_may_clear_MCUSR
+#B,22,Z-,T0,RADIO_OK,arg=0
+#B,100,Z1,T1,TX_START,arg=1
+#B,5100,Z1,T1,ACK_TIMEOUT,arg=0

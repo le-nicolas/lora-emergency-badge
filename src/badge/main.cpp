@@ -77,7 +77,7 @@ void saveHeader() {
     EEPROM.update(EEPROM_MAGIC_ADDR + i, ((uint8_t *)&store)[i]);
   }
 #ifdef BADGE_DEBUG
-  traceQueue(TRACE_EEPROM, traceTrialOverride ? traceTrialOverride : activeSeq, 0);
+  traceQueue(TRACE_EEPROM, traceTrialOverride ? traceTrialOverride : activeSeq, 0, activeZone);
 #endif
 }
 // Load a valid EEPROM header or initialize a clean store.
@@ -266,7 +266,7 @@ void appendLog(uint8_t z, uint8_t trial, uint32_t tod, bool got, uint16_t lat, b
     EEPROM.update(addr + i, bytes[i]);
   }
 #ifdef BADGE_DEBUG
-  traceQueue(TRACE_EEPROM, trial, 1);
+  traceQueue(TRACE_EEPROM, trial, 1, z);
 #endif
   logHead = (logHead + 1) % EEPROM_LOG_RECORDS;
   if (logCount < EEPROM_LOG_RECORDS) {
@@ -363,13 +363,13 @@ void beginTrial(uint8_t trialZone, bool includePress) {
   uint32_t t0Micros = micros();
   t0 = millis();
 #ifdef BADGE_DEBUG
-  traceQueue(TRACE_TX_START, activeSeq, z);
+  traceQueue(TRACE_TX_START, activeSeq, 0, z);
 #endif
   LoRa.beginPacket();
   LoRa.print(packet);
 #ifdef BADGE_DEBUG
   int txResult = LoRa.endPacket();
-  traceQueue(TRACE_TX_END, activeSeq, txResult ? 1 : 0);
+  traceQueue(TRACE_TX_END, activeSeq, txResult ? 1 : 0, z);
 #else
   LoRa.endPacket();
 #endif
@@ -482,7 +482,7 @@ void serviceRadio() {
   if (packetSize > 0) {
     uint32_t t1 = millis();
 #ifdef BADGE_DEBUG
-    traceQueue(TRACE_RX, activeSeq, (uint8_t)packetSize);
+    traceQueue(TRACE_RX, activeSeq, (uint8_t)packetSize, activeZone);
 #endif
     char data[PACKET_BUFFER_BYTES];
     uint8_t n = 0;
@@ -496,13 +496,15 @@ void serviceRadio() {
     bool parsedAck = Protocol::parseAck(data, n, ackSeq);
     bool valid = parsedAck && ackSeq == activeSeq;
 #ifdef BADGE_DEBUG
-    if (!parsedAck) traceQueue(n == PACKET_ACK_BYTES ? TRACE_REJECT_FORMAT : TRACE_REJECT_LEN,
-                               activeSeq, n);
-    else if (ackSeq != activeSeq) traceQueue(TRACE_REJECT_SEQ, activeSeq, (uint8_t)ackSeq);
+    if (!parsedAck)
+      traceQueue(n == PACKET_ACK_BYTES ? TRACE_REJECT_FORMAT : TRACE_REJECT_LEN, activeSeq, n,
+                 activeZone);
+    else if (ackSeq != activeSeq)
+      traceQueue(TRACE_REJECT_SEQ, activeSeq, (uint8_t)ackSeq, activeZone);
 #endif
     if (valid && (uint32_t)(t1 - t0) <= ACK_TIMEOUT_MS) {
 #ifdef BADGE_DEBUG
-      traceQueue(TRACE_ACK_RX, activeSeq, 0);
+      traceQueue(TRACE_ACK_RX, activeSeq, 0, activeZone);
 #endif
       lastRssi = (int16_t)LoRa.packetRssi();
       lastSnrQuarter = Protocol::snrToQuarter(LoRa.packetSnr());
@@ -543,7 +545,7 @@ void serviceRadio() {
   }
   if ((uint32_t)(millis() - ackDeadline) < TIMER_HALF_RANGE_MS) {
 #ifdef BADGE_DEBUG
-    traceQueue(TRACE_ACK_TIMEOUT, activeSeq, 0);
+    traceQueue(TRACE_ACK_TIMEOUT, activeSeq, 0, activeZone);
 #endif
     uint32_t timeoutAt = millis();
     finishTrial(false, timeoutAt);
@@ -790,7 +792,7 @@ void serviceButton() {
         pressSuppressed = true;
       } else if (!modeTest && state == IDLE) {
 #ifdef BADGE_DEBUG
-        traceQueue(TRACE_BUTTON, store.sent[zone] < MAX_TRIALS ? store.sent[zone] + 1 : 0, 1);
+        traceQueue(TRACE_BUTTON, store.sent[zone] < MAX_TRIALS ? store.sent[zone] + 1 : 0, 1, zone);
 #endif
         beginTrial(zone, true);
       }

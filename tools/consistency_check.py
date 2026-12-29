@@ -391,6 +391,31 @@ def check_c7():
     return check("C7", not mismatch, "; ".join(mismatch) if mismatch else detail)
 
 
+DELAY_FUNCTION_RE = re.compile(
+    r"^\s*(?:[\w:<>]+\s+)+(?P<name>[A-Za-z_]\w*)\s*\([^;]*\)\s*\{\s*(?://.*)?$"
+)
+
+
+DELAY_ALLOWLIST = {
+    ("src/badge/main.cpp", "readVcc", "ADC_SETTLE_MS"):
+        (1, True, "2 ms ADC reference settling for BATT/STATUS measurement"),
+    ("src/badge/main.cpp", "setup", "BOOT_SETTLE_MS"):
+        (1, False, "50 ms boot settle before mode sampling"),
+    ("src/badge/main.cpp", "setup", "LED_PULSE_MS"):
+        (4, False, "radio-init failure indication and startup mode flash intervals"),
+    ("src/bringup_badge_io/main.cpp", "readVcc", "ADC_SETTLE_MS"):
+        (1, True, "2 ms ADC reference settling for periodic bring-up sample"),
+}
+
+
+def delay_function(lines, index):
+    for candidate in reversed(lines[:index + 1]):
+        match = DELAY_FUNCTION_RE.match(candidate)
+        if match:
+            return match["name"]
+    return "<unknown>"
+
+
 def check_c8():
     """Scan embedded source for dynamic String, printf floats, and every delay call."""
     strings = []
@@ -398,41 +423,45 @@ def check_c8():
     delays = []
     for path in SOURCE_FILES:
         relative = path.relative_to(ROOT).as_posix()
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, 1):
             if re.search(r"\bString\s+[A-Za-z_]", line):
                 strings.append("{}:{}".format(relative, number))
             if "%f" in line:
                 formats.append("{}:{}".format(relative, number))
-            if re.search(r"\bdelay\s*\(", line):
-                delays.append((relative, number, line.strip()))
-    detail_delays = {
-        ("src/badge/main.cpp", 106): "2 ms ADC reference settling in readVcc; invoked by BATT/STATUS",
-        ("src/badge/main.cpp", 845): "50 ms boot settle before mode sampling",
-        ("src/badge/main.cpp", 858): "failure indication LED high interval after radio init fails",
-        ("src/badge/main.cpp", 860): "failure indication LED low interval after radio init fails",
-        ("src/badge/main.cpp", 865): "startup mode flash high interval",
-        ("src/badge/main.cpp", 868): "gap between startup mode flashes",
-        ("src/bringup_badge_io/main.cpp", 6): "2 ms ADC reference settling in periodic bring-up sample",
-    }
-    allowed_runtime_delays = {
-        ("src/badge/main.cpp", 106):
-            "BATT/STATUS bandgap ADC reference settling (2 ms measurement setup)",
-        ("src/bringup_badge_io/main.cpp", 6):
-            "bring-up ADC reference settling (2 ms measurement setup)",
-    }
-    unknown = [(path, line) for path, line, _ in delays if (path, line) not in detail_delays]
-    for path, line, source in delays:
-        marker = "ALLOWED EXCEPTION" if (path, line) in allowed_runtime_delays else "classified"
-        reason = allowed_runtime_delays.get((path, line), detail_delays.get((path, line), "unclassified"))
-        print("C8 {} {}:{} {} ({})".format(marker, path, line, source, reason))
+            match = re.search(r"\bdelay\s*\(\s*([A-Za-z_]\w*|\d+[uUlL]*)\s*\)", line)
+            if match:
+                function = delay_function(lines, number - 1)
+                delays.append((relative, function, match[1], number, line.strip()))
+    observed = {}
+    for path, function, expression, _number, _source in delays:
+        key = (path, function, expression)
+        observed[key] = observed.get(key, 0) + 1
+    unknown = sorted(set(observed) - set(DELAY_ALLOWLIST))
+    count_mismatches = [
+        (key, observed.get(key, 0), expected[0])
+        for key, expected in DELAY_ALLOWLIST.items()
+        if observed.get(key, 0) != expected[0]
+    ]
+    for path, function, expression, number, source in delays:
+        key = (path, function, expression)
+        if key in DELAY_ALLOWLIST:
+            _count, runtime_allowed, reason = DELAY_ALLOWLIST[key]
+            marker = "ALLOWED EXCEPTION" if runtime_allowed else "classified"
+        else:
+            marker, reason = "UNALLOWED", "new or unrecognized delay call"
+        print("C8 {} {}:{} {}::{} ({})".format(marker, path, number, function, source, reason))
     no_dynamic = not strings and not formats
-    no_unclassified = not unknown
-    no_radio_delay = not any(path in ("src/badge/main.cpp", "src/gateway/main.cpp") and line in (330, 331, 332, 333, 334, 335, 434, 439, 450) for path, line, _ in delays)
+    no_unclassified = not unknown and not count_mismatches
+    radio_critical_functions = {"beginTrial", "serviceRadio", "loop"}
+    no_radio_delay = not any(path in ("src/badge/main.cpp", "src/gateway/main.cpp") and
+                             function in radio_critical_functions
+                             for path, function, _expression, _number, _source in delays)
     unallowed_loop_delays = [
-        (path, line)
-        for path, line, _ in delays
-        if (path, line) in (("src/badge/main.cpp", 106), ("src/bringup_badge_io/main.cpp", 6))
-        and (path, line) not in allowed_runtime_delays
+        (path, function, expression)
+        for path, function, expression, _number, _source in delays
+        if function in radio_critical_functions and path in ("src/badge/main.cpp", "src/gateway/main.cpp")
+        and not DELAY_ALLOWLIST.get((path, function, expression), (0, False, ""))[1]
     ]
     passed = no_dynamic and no_unclassified and no_radio_delay and not unallowed_loop_delays
     issues = []
@@ -441,9 +470,13 @@ def check_c8():
     if formats:
         issues.append("%f at " + ", ".join(formats))
     if unallowed_loop_delays:
-        issues.append("unallowed runtime delay at " + ", ".join("{}:{}".format(*x) for x in unallowed_loop_delays))
+        issues.append("unallowed runtime delay in " + ", ".join("{}::{}({})".format(*x) for x in unallowed_loop_delays))
     if unknown:
-        issues.append("unclassified delay at " + ", ".join("{}:{}".format(*x) for x in unknown))
+        issues.append("unclassified delay at " + ", ".join("{}::{}({})".format(*x) for x in unknown))
+    if count_mismatches:
+        issues.append("delay allowlist count mismatch: " + ", ".join(
+            "{}::{}({}) observed {}, expected {}".format(*key, found, expected)
+            for key, found, expected in count_mismatches))
     return check("C8", passed, "; ".join(issues) if issues else "no String/%f and no loop/radio delay")
 
 
