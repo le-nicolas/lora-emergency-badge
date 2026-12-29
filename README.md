@@ -12,6 +12,7 @@ This project contains firmware for one Arduino Nano badge and one Nano gateway u
 - `src/bringup_*/main.cpp`: five separate hardware bring-up programs.
 - `test/host_test_protocol.cpp`: plain C++ protocol and formatting assertions.
 - `test/run_host_test.ps1`: compile and run the host protocol tests from the project folder.
+- `docs/ENGINEERING_DESIGN_GUIDE.md`: from-scratch architecture, packet, timing, state, storage, and verification walkthrough with a system diagram.
 
 PlatformIO uses `sandeepmistry/LoRa` 0.8.0 and `marcoschwartz/LiquidCrystal_I2C` 1.1.4. The registry names resolved successfully during the build.
 
