@@ -75,6 +75,10 @@ void showSignalPage() {
 void serviceDisplay(uint32_t now) {
   if (lcdActive && (int32_t)(now - lcdUntil) >= 0) {
     writeReady();
+#ifdef GATEWAY_DEBUG
+    traceQueue(TRACE_LCD, lcdSeq, 0);
+    traceFlush('G');
+#endif
     lcdActive = false;
     lcdPageAt = 0;
     return;
@@ -86,6 +90,10 @@ void serviceDisplay(uint32_t now) {
     } else {
       showAlertPage();
     }
+#ifdef GATEWAY_DEBUG
+    traceQueue(TRACE_LCD, lcdSeq, showingSignalPage ? 2 : 1);
+    traceFlush('G');
+#endif
     lcdPageAt += LCD_PAGE_MS;
   }
 }
@@ -121,6 +129,7 @@ void setup() {
   writeReady();
 #ifdef GATEWAY_DEBUG
   traceQueue(TRACE_LCD, 0, 0);
+  traceQueue(TRACE_BUZZER, 0, 0);
   traceFlush('G');
 #endif
 }
@@ -168,6 +177,10 @@ void loop() {
   uint32_t now = millis();
   if (buzzerActive && (int32_t)(now - buzzerUntil) >= 0) {
     digitalWrite(BUZZER_PIN, LOW);
+#ifdef GATEWAY_DEBUG
+    traceQueue(TRACE_BUZZER, lcdSeq, 0);
+    traceFlush('G');
+#endif
     buzzerActive = false;
   }
   serviceDisplay(now);
