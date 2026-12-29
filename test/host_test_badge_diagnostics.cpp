@@ -201,7 +201,8 @@ bool bug2() {
   bool passed = fullStop && manualTrial && studyRow && saved;
   std::printf("BUG2 diagnostic: walkMode=%u, study-row=%u, logCount=%u, "
               "EEPROM-zone=%u\n",
-              walkMode, studyRow ? 1 : 0, logCount);
+              walkMode, studyRow ? 1 : 0, logCount,
+              static_cast<unsigned>(EEPROM.read(EEPROM_LOG_ADDR)));
   return require(passed,
                  "after sequence 250, MANUAL press prints a study row and saves EEPROM row");
 }
