@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from tools.diagnose import analyze, read_events
+from tools.diagnose import analyze, explain, read_events
 
 
 ROOT = Path(__file__).resolve().parent
@@ -33,6 +33,13 @@ class DiagnoseSamples(unittest.TestCase):
 
     def test_successful_observed_path(self):
         self.assertEqual(self.results[7][0], "trial completed through observed stages")
+
+    def test_gateway_rx_without_ack(self):
+        self.assertEqual(self.results[8][0], "gateway RX before ACK")
+
+    def test_radio_initialization_failure(self):
+        event = self.badge[0].__class__("B", 5, 0, "RADIO_FAIL")
+        self.assertEqual(explain(0, [event], [])[0], "badge radio initialization")
 
 
 if __name__ == "__main__":

@@ -55,7 +55,8 @@ def explain(trial: int, badge: list[Event], gateway: list[Event]) -> tuple[str, 
     if any(code.startswith("REJECT") for code in gc):
         rejection = next((event for event in g if event.code.startswith("REJECT")), None)
         reason = rejection.extra if rejection else ""
-        return "gateway packet validation", f"Gateway received the trial and rejected it ({reason or rejection.code if rejection else 'reason unavailable'}).", "Inspect packet length/bytes and compare badge TX output with the protocol format."
+        detail = f"{rejection.code} {reason}".strip() if rejection else "reason unavailable"
+        return "gateway packet validation", f"Gateway received the trial and rejected it ({detail}).", "Inspect packet length/bytes and compare badge TX output with the protocol format."
     if "ACK_TX" not in gc:
         return "gateway RX before ACK", "Gateway received a valid-looking trial but no ACK_TX event was captured.", "Check gateway capture completeness and gateway execution around ACK transmission; hardware/software cause is unresolved."
     if "RX_ACK" not in bc:
@@ -83,6 +84,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     if not badge and not gateway:
         print("No recognized debug events found. Check that debug environments were used and captures contain #B/#G records.")
         return 2
+    for event in badge + gateway:
+        if event.code == "RADIO_FAIL":
+            role = "badge" if event.role == "B" else "gateway"
+            print(f"{role.title()} startup: radio initialization failed. Check power, SPI wiring, reset/NSS pins, and module; event evidence cannot distinguish wiring from a failed radio.")
     for trial, (stage, cause, next_step) in analyze(badge, gateway):
         print(f"Trial {trial:03d}: stopped at {stage}. {cause} Next: {next_step}")
     if not analyze(badge, gateway):

@@ -323,8 +323,8 @@ void beginTrial(uint8_t trialZone, bool includePress) {
     }
     count++;
     store.sent[z] = count;
-    saveHeader();
     activeSeq = count;
+    saveHeader();
   } else {
     if (zoneZeroSeq >= MAX_TRIALS) {
       Serial.println(F("# zone 0 calibration sequence full"));

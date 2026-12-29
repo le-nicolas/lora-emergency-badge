@@ -77,7 +77,6 @@ void serviceDisplay(uint32_t now) {
     writeReady();
 #ifdef GATEWAY_DEBUG
     traceQueue(TRACE_LCD, lcdSeq, 0);
-    traceFlush('G');
 #endif
     lcdActive = false;
     lcdPageAt = 0;
@@ -92,7 +91,6 @@ void serviceDisplay(uint32_t now) {
     }
 #ifdef GATEWAY_DEBUG
     traceQueue(TRACE_LCD, lcdSeq, showingSignalPage ? 2 : 1);
-    traceFlush('G');
 #endif
     lcdPageAt += LCD_PAGE_MS;
   }
@@ -179,7 +177,6 @@ void loop() {
     digitalWrite(BUZZER_PIN, LOW);
 #ifdef GATEWAY_DEBUG
     traceQueue(TRACE_BUZZER, lcdSeq, 0);
-    traceFlush('G');
 #endif
     buzzerActive = false;
   }
@@ -187,6 +184,9 @@ void loop() {
   serviceCommand();
   int packetSize = LoRa.parsePacket();
   if (packetSize == 0) {
+#ifdef GATEWAY_DEBUG
+    traceFlush('G');
+#endif
     return;
   }
   uint32_t tRx = micros();

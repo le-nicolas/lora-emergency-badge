@@ -22,3 +22,5 @@
 #B,70001,7,TX_END,arg=1
 #B,70100,7,RX,arg=8
 #B,70101,7,RX_ACK,arg=0
+#B,80000,8,TX_START,arg=1
+#B,80001,8,TX_END,arg=1
