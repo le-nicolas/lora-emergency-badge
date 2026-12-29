@@ -114,18 +114,45 @@ bool completeTestBlock() {
   return state == BLOCK_DONE;
 }
 
+void runWithoutFurtherPressesForThirteenMinutes() {
+  hostsim::advanceMs(13UL * 60UL * 1000UL);
+  for (uint8_t pass = 0; pass < 80; pass++) {
+    loop();
+    if (state == WAIT_ACK) {
+      acknowledgeActive();
+    }
+    if (!testBlockActive && state == IDLE) {
+      break;
+    }
+  }
+}
+
+bool checkManualAfterBlock(const char *endMethod) {
+  size_t before = LoRa.txPackets.size();
+  shortButtonPress();
+  size_t afterPress = LoRa.txPackets.size();
+  runWithoutFurtherPressesForThirteenMinutes();
+  size_t added = LoRa.txPackets.size() - before;
+  bool passed = added == 1 && modeTest == 0 && !testBlockActive && state == IDLE;
+  std::printf("BUG1 %s after one press + 13 min: alerts=%u modeTest=%u "
+              "blockActive=%u state=%d\n",
+              endMethod, static_cast<unsigned>(added), modeTest,
+              testBlockActive ? 1 : 0, static_cast<int>(state));
+  if (afterPress > before + 1) {
+    std::printf("BUG1 %s press itself added %u alerts\n", endMethod,
+                static_cast<unsigned>(afterPress - before));
+  }
+  return require(passed, "post-block press yields one total alert and returns to boot mode");
+}
+
 bool bug1AfterCompletion() {
   bootManual();
   bool okay = require(completeTestBlock(), "TEST block reaches BLOCK_DONE");
   hostsim::setTimeMs(blockDoneUntil);
   loop();
-  size_t before = LoRa.txPackets.size();
-  shortButtonPress();
-  bool sent = LoRa.txPackets.size() == before + 1;
-  if (sent) {
-    std::printf("PASS: completion leaves modeTest=%u; button sends one alert\n", modeTest);
-  }
-  return require(okay && sent, "button after TEST completion sends one alert");
+  bool ended = modeTest == 0 && !testBlockActive && state == IDLE;
+  okay = require(ended, "completion restores MANUAL mode and clears block") && okay;
+  return checkManualAfterBlock("completion") && okay;
 }
 
 bool bug1AfterStop() {
@@ -133,13 +160,9 @@ bool bug1AfterStop() {
   startTestBlock();
   serialCommand("STOP");
   acknowledgeActive();
-  size_t before = LoRa.txPackets.size();
-  shortButtonPress();
-  bool sent = LoRa.txPackets.size() == before + 1;
-  if (sent) {
-    std::printf("PASS: STOP leaves modeTest=%u; button sends one alert\n", modeTest);
-  }
-  return require(sent, "button after STOP sends one alert");
+  bool ended = modeTest == 0 && !testBlockActive && state == IDLE;
+  bool okay = require(ended, "STOP during pending ACK restores MANUAL mode") ;
+  return checkManualAfterBlock("STOP-pending-ACK") && okay;
 }
 
 bool bug1AfterAbort() {
@@ -149,14 +172,13 @@ bool bug1AfterAbort() {
   if (state != TEST_GAP) {
     return require(false, "first ACK leaves TEST_GAP for short-press abort");
   }
+  size_t beforeAbort = LoRa.txPackets.size();
   shortButtonPress();
-  size_t before = LoRa.txPackets.size();
-  shortButtonPress();
-  bool sent = LoRa.txPackets.size() == before + 1;
-  if (sent) {
-    std::printf("PASS: abort leaves modeTest=%u; next button sends one alert\n", modeTest);
-  }
-  return require(sent, "button after TEST abort sends one alert");
+  bool abortDidNotSend = LoRa.txPackets.size() == beforeAbort;
+  bool ended = modeTest == 0 && !testBlockActive && state == IDLE;
+  bool okay = require(abortDidNotSend, "abort press itself sends no manual alert");
+  okay = require(ended, "short-press abort restores MANUAL mode") && okay;
+  return checkManualAfterBlock("short-abort") && okay;
 }
 
 bool bug1() {
@@ -164,7 +186,7 @@ bool bug1() {
   okay = bug1AfterStop() && okay;
   okay = bug1AfterAbort() && okay;
   if (okay) {
-    std::puts("NOT REPRODUCED BUG1: all three paths send one alert after a button press");
+    std::puts("PASS BUG1: each end path returns to boot-selected MANUAL mode");
   }
   return okay;
 }
