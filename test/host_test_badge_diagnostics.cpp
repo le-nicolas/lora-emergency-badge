@@ -18,9 +18,10 @@ bool require(bool condition, const char *message) {
   return true;
 }
 
-void bootManual() {
+void bootBadge(bool testMode) {
   hostsim::reset();
   modeTest = 0;
+  bootModeTest = 0;
   zone = FIRST_REAL_ZONE;
   clockSetAt = 0;
   clockSetSeconds = 0;
@@ -67,10 +68,18 @@ void bootManual() {
   zoneBlinks = 0;
   blinkAt = 0;
   ledPhase = false;
-  hostsim::setButtonPressed(false);
+  hostsim::setButtonPressed(testMode);
   setup();
+  if (testMode) {
+    hostsim::setButtonPressed(false);
+    loop();
+    hostsim::advanceMs(DEBOUNCE_MS);
+    loop();
+  }
   Serial.output.clear();
 }
+
+void bootManual() { bootBadge(false); }
 
 void serialCommand(const char *command) {
   hostsim::queueSerial(std::string(command) + "\n");
@@ -111,6 +120,24 @@ bool completeTestBlock() {
       loop();
     }
   }
+  return state == BLOCK_DONE;
+}
+
+bool timeoutCompleteTestBlock() {
+  startTestBlock();
+  for (uint8_t trial = 1; trial < TEST_TRIALS; trial++) {
+    if (state != WAIT_ACK) {
+      return false;
+    }
+    acknowledgeActive();
+    hostsim::setTimeMs(scheduledStart);
+    loop();
+  }
+  if (state != WAIT_ACK) {
+    return false;
+  }
+  hostsim::setTimeMs(ackDeadline);
+  loop();
   return state == BLOCK_DONE;
 }
 
@@ -159,7 +186,35 @@ bool bug1AfterCompletion() {
   loop();
   bool ended = modeTest == 0 && !testBlockActive && state == IDLE;
   okay = require(ended, "completion restores MANUAL mode and clears block") && okay;
-  return checkManualAfterBlock("completion") && okay;
+  okay = checkManualAfterBlock("completion") && okay;
+
+  bootManual();
+  bool timeoutEnded = timeoutCompleteTestBlock() && modeTest == 0 &&
+                      !testBlockActive && state == BLOCK_DONE;
+  return require(timeoutEnded, "timeout completion restores MANUAL mode") && okay;
+}
+
+bool bug1BootTestStaysTest() {
+  bootBadge(true);
+  bool okay = require(modeTest == 1 && bootModeTest == 1,
+                      "TEST boot selects TEST mode");
+  okay = require(completeTestBlock() && modeTest == 1,
+                 "TEST boot stays TEST after block completion") && okay;
+
+  bootBadge(true);
+  startTestBlock();
+  serialCommand("STOP");
+  acknowledgeActive();
+  okay = require(modeTest == 1 && !testBlockActive && state == IDLE,
+                 "TEST boot stays TEST after STOP with pending ACK") && okay;
+
+  bootBadge(true);
+  startTestBlock();
+  acknowledgeActive();
+  shortButtonPress();
+  okay = require(modeTest == 1 && !testBlockActive && state == IDLE,
+                 "TEST boot stays TEST after short-press abort") && okay;
+  return okay;
 }
 
 bool bug1AfterStop() {
@@ -192,6 +247,7 @@ bool bug1() {
   bool okay = bug1AfterCompletion();
   okay = bug1AfterStop() && okay;
   okay = bug1AfterAbort() && okay;
+  okay = bug1BootTestStaysTest() && okay;
   if (okay) {
     std::puts("PASS BUG1: each end path returns to boot-selected MANUAL mode");
   }

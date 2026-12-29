@@ -112,7 +112,7 @@ No configured external pin is assigned twice within either unit. The two Nanos s
 
 ## A5. Badge state machine and buttons
 
-The enum and initial state are `RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE, CAL_GAP, WALK_GAP }` and `state = IDLE` (`src/badge/main.cpp:31-32`). State transitions follow the code paths below.
+The enum and initial state are `RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE, CAL_GAP, WALK_GAP }` and `state = IDLE` (`src/badge/main.cpp:31-32`). State transitions follow the code paths below. `bootModeTest` stores the boot-selected mode; a serial `START` block restores it on completion, timeout completion, STOP, or short-press abort (`src/badge/main.cpp:29,460-464,497-501,607-616,750-758,846-851`).
 
 | From / trigger | Next state and action | Evidence |
 |---|---|---|

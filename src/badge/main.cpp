@@ -26,7 +26,7 @@ static_assert(EEPROM_LOG_ADDR + EEPROM_LOG_RECORDS * EEPROM_RECORD_BYTES <= EEPR
               "EEPROM data exceeds Nano EEPROM");
 StoreHeader store;
 uint8_t logCount = 0, logHead = 0;
-uint8_t modeTest = 0, zone = 1;
+uint8_t modeTest = 0, bootModeTest = 0, zone = 1;
 uint32_t clockSetAt = 0, clockSetSeconds = 0;
 enum RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE, CAL_GAP, WALK_GAP };
 RunState state = IDLE;
@@ -459,6 +459,7 @@ void serviceRadio() {
         blockDone++;
         if (blockDone >= TEST_TRIALS) {
           testBlockActive = false;
+          modeTest = bootModeTest;
           state = BLOCK_DONE;
           ledSolidUntil = millis() + BLOCK_DONE_MS;
           ledSolidActive = true;
@@ -495,6 +496,7 @@ void serviceRadio() {
       blockDone++;
       if (blockDone >= TEST_TRIALS) {
         testBlockActive = false;
+        modeTest = bootModeTest;
         state = BLOCK_DONE;
         ledSolidUntil = millis() + BLOCK_DONE_MS;
         ledSolidActive = true;
@@ -604,6 +606,9 @@ void handleCommand(char *line) {
     }
   } else if (commandIs(cmd, PSTR("STOP"))) {
     if (testBlockActive || calMode || walkMode) {
+      if (testBlockActive) {
+        modeTest = bootModeTest;
+      }
       testBlockActive = false;
       calMode = false;
       walkMode = false;
@@ -745,6 +750,7 @@ void serviceButton() {
         }
         if (state == TEST_GAP) {
           testBlockActive = false;
+          modeTest = bootModeTest;
           state = IDLE;
           Serial.println(F("# TEST aborted"));
           return;
@@ -838,7 +844,8 @@ void setup() {
   Serial.begin(SERIAL_BAUD);
   delay(BOOT_SETTLE_MS);
   bool held = digitalRead(BUTTON_PIN) == LOW;
-  modeTest = held ? 1 : 0;
+  bootModeTest = held ? 1 : 0;
+  modeTest = bootModeTest;
   buttonRawLast = held;
   buttonStable = held;
   loadStore();

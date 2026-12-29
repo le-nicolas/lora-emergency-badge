@@ -233,12 +233,13 @@ Nano firmware integration review. The changes preserve the packet layouts,
 CSV columns, EEPROM record format, 250-trial limit, no-retry policy, and
 latency timing points.
 
-- **START and TEST mode:** no mode-restoration change was made. The host
-  diagnostic ran the real badge source, started TEST blocks from a MANUAL
-  boot, ended them by completion, `STOP`, and short-press abort, then pressed
-  the button. Each path sent one alert, so the specific suspected failure
-  (“nothing sends”) did not reproduce. `modeTest` remains set by `START`; the
-  post-block button follows the existing TEST interaction.
+- **START and TEST mode:** the longer diagnostic showed that a button press
+  after a MANUAL-booted START block launched another TEST block. The test now
+  waits at least 13 minutes and confirms the extra 24 trials. The firmware
+  saves the boot-selected mode and restores it after normal completion,
+  timeout completion, `STOP` (including STOP during a pending ACK), and
+  short-press abort. The abort press itself remains only an abort action. A
+  badge booted in TEST mode restores TEST mode after each of those endings.
 - **WALK sequence limit:** when the next zone-0 trial finds sequence 250
   already used, it now clears `walkMode` before returning to `IDLE`. This
   allows a later MANUAL press to use the study row path and EEPROM log instead
