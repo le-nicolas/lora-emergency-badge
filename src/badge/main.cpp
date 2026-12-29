@@ -35,6 +35,9 @@ enum TrialOutput { STUDY_OUTPUT, CAL_OUTPUT, WALK_OUTPUT };
 TrialOutput activeOutput = STUDY_OUTPUT;
 uint32_t t0 = 0, ackDeadline = 0, scheduledStart = 0;
 uint16_t activeSeq = 0, latency = 0, zoneZeroSeq = 0;
+#ifdef BADGE_DEBUG
+uint16_t traceTrialOverride = 0;
+#endif
 uint8_t activeZone = 1;
 int16_t lastRssi = 0;
 int8_t lastSnrQuarter = 0;
@@ -74,7 +77,7 @@ void saveHeader() {
     EEPROM.update(EEPROM_MAGIC_ADDR + i, ((uint8_t *)&store)[i]);
   }
 #ifdef BADGE_DEBUG
-  traceQueue(TRACE_EEPROM, activeSeq, 0);
+  traceQueue(TRACE_EEPROM, traceTrialOverride ? traceTrialOverride : activeSeq, 0);
 #endif
 }
 // Load a valid EEPROM header or initialize a clean store.
@@ -323,8 +326,14 @@ void beginTrial(uint8_t trialZone, bool includePress) {
     }
     count++;
     store.sent[z] = count;
-    activeSeq = count;
+#ifdef BADGE_DEBUG
+    traceTrialOverride = count;
+#endif
     saveHeader();
+#ifdef BADGE_DEBUG
+    traceTrialOverride = 0;
+#endif
+    activeSeq = count;
   } else {
     if (zoneZeroSeq >= MAX_TRIALS) {
       Serial.println(F("# zone 0 calibration sequence full"));

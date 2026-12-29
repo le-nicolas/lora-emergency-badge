@@ -1,0 +1,2 @@
+#B,0,0,BOOT,reset=unknown_bootloader_may_clear_MCUSR
+#B,56,0,RADIO_FAIL,arg=0

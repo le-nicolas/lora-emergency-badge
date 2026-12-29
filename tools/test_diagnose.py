@@ -38,8 +38,8 @@ class DiagnoseSamples(unittest.TestCase):
         self.assertEqual(self.results[8][0], "gateway RX before ACK")
 
     def test_radio_initialization_failure(self):
-        event = self.badge[0].__class__("B", 5, 0, "RADIO_FAIL")
-        self.assertEqual(explain(0, [event], [])[0], "badge radio initialization")
+        failed_boot = read_events(CAPTURES / "badge_radio_fail.txt", "B")
+        self.assertEqual(explain(0, failed_boot, [])[0], "badge radio initialization")
 
 
 if __name__ == "__main__":

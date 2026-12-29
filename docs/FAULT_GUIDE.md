@@ -37,12 +37,21 @@ EEPROM header/record or buzzer/LCD action as applicable.
 
 ## Debug build cost and timing
 
-The debug trace queue reserves 12 records of 8 bytes plus two one-byte
-counters: about 98 bytes of static SRAM per debug image. The exact flash and
-whole-program SRAM figures must come from PlatformIO's AVR size report. Queue
-calls add timestamp and memory-write work but do not write serial data in the
-badge's `t0` to `t1` interval or between gateway receive and ACK. On a 16 MHz
-ATmega328P, timestamping and enqueuing one event is expected to take a few
-microseconds; badge `TX_START` enqueue occurs after `t0`, so radio start is
-delayed by that amount in debug builds. Serial flushes happen after the badge
-trial result or gateway ACK. This estimate has not been measured on hardware.
+PlatformIO AVR size reports for the tested builds:
+
+| Image | SRAM | Flash |
+|---|---:|---:|
+| badge | 426 B | 14,060 B |
+| badge_debug | 576 B | 14,868 B |
+| gateway | 629 B | 11,004 B |
+| gateway_debug | 777 B | 12,042 B |
+
+Each debug image adds 148 B SRAM. The trace queue itself reserves 12 records
+of 8 bytes plus two one-byte counters (98 B); the remainder is debug-only
+state/compiler layout. Queue calls add timestamp and memory-write work but do
+not write serial data in the badge's `t0` to `t1` interval or between gateway
+receive and ACK. On a 16 MHz ATmega328P, timestamping and enqueuing one event is
+estimated at roughly 5–15 microseconds. Badge `TX_START` enqueue occurs after
+`t0`, so radio start is delayed by that amount in debug builds. Serial flushes
+happen after the badge trial result or gateway ACK. This timing estimate has
+not been measured on hardware.
