@@ -61,7 +61,11 @@ inline void traceFlush(char role) {
     const TraceRecord &r = traceRecords[i];
     Serial.print('#'); Serial.print(role); Serial.print(','); Serial.print(r.ms);
     Serial.print(','); Serial.print(r.trial); Serial.print(','); Serial.print(traceName(r.code));
-    Serial.print(",arg="); Serial.println(r.arg);
+    if (r.code == TRACE_BOOT) {
+      Serial.println(F(",reset=unknown_bootloader_may_clear_MCUSR"));
+    } else {
+      Serial.print(",arg="); Serial.println(r.arg);
+    }
   }
   if (traceDropped) {
     Serial.print('#'); Serial.print(role); Serial.print(','); Serial.print(millis());
