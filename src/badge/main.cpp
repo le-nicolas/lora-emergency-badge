@@ -344,9 +344,11 @@ void beginTrial(uint8_t trialZone, bool includePress) {
 #endif
   LoRa.beginPacket();
   LoRa.print(packet);
-  int txResult = LoRa.endPacket();
 #ifdef BADGE_DEBUG
+  int txResult = LoRa.endPacket();
   traceQueue(TRACE_TX_END, activeSeq, txResult ? 1 : 0);
+#else
+  LoRa.endPacket();
 #endif
   pressToTx = (uint32_t)(t0Micros - firstEdgeMicros) / MICROSECONDS_PER_TENTH_MILLISECOND;
   ackDeadline = t0 + ACK_TIMEOUT_MS;
@@ -763,7 +765,7 @@ void serviceButton() {
         pressSuppressed = true;
       } else if (!modeTest && state == IDLE) {
 #ifdef BADGE_DEBUG
-        traceQueue(TRACE_BUTTON, 0, 1);
+        traceQueue(TRACE_BUTTON, store.sent[zone] < MAX_TRIALS ? store.sent[zone] + 1 : 0, 1);
 #endif
         beginTrial(zone, true);
       }
