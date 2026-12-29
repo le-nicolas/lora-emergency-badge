@@ -1,6 +1,7 @@
 #include "config.h"
 #include "protocol.h"
 #include "radio.h"
+#include "debug_trace.h"
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <LoRa.h>
@@ -72,6 +73,9 @@ void saveHeader() {
   for (uint8_t i = 0; i < sizeof(StoreHeader); i++) {
     EEPROM.update(EEPROM_MAGIC_ADDR + i, ((uint8_t *)&store)[i]);
   }
+#ifdef BADGE_DEBUG
+  traceQueue(TRACE_EEPROM, activeSeq, 0);
+#endif
 }
 // Load a valid EEPROM header or initialize a clean store.
 void loadStore() {
@@ -244,6 +248,9 @@ void appendLog(uint8_t z, uint8_t trial, uint32_t tod, bool got, uint16_t lat, b
   for (uint8_t i = 0; i < EEPROM_RECORD_BYTES; i++) {
     EEPROM.update(addr + i, bytes[i]);
   }
+#ifdef BADGE_DEBUG
+  traceQueue(TRACE_EEPROM, trial, 1);
+#endif
   logHead = (logHead + 1) % EEPROM_LOG_RECORDS;
   if (logCount < EEPROM_LOG_RECORDS) {
     logCount++;
@@ -332,9 +339,15 @@ void beginTrial(uint8_t trialZone, bool includePress) {
   Protocol::buildAlert(packet, sizeof packet, z, DEVICE_ID, activeSeq);
   uint32_t t0Micros = micros();
   t0 = millis();
+#ifdef BADGE_DEBUG
+  traceQueue(TRACE_TX_START, activeSeq, z);
+#endif
   LoRa.beginPacket();
   LoRa.print(packet);
-  LoRa.endPacket();
+  int txResult = LoRa.endPacket();
+#ifdef BADGE_DEBUG
+  traceQueue(TRACE_TX_END, activeSeq, txResult ? 1 : 0);
+#endif
   pressToTx = (uint32_t)(t0Micros - firstEdgeMicros) / MICROSECONDS_PER_TENTH_MILLISECOND;
   ackDeadline = t0 + ACK_TIMEOUT_MS;
   received = false;
@@ -429,6 +442,9 @@ void finishTrial(bool got, uint32_t t1) {
                   SOFTWARE_CLOCK_DAY_SECONDS,
               got, latency, onTime, lastRssi, lastSnrQuarter);
   }
+#ifdef BADGE_DEBUG
+  traceFlush('B');
+#endif
 }
 // Poll for a matching ACK until success or the fixed deadline.
 void serviceRadio() {
@@ -438,6 +454,9 @@ void serviceRadio() {
   int packetSize = LoRa.parsePacket();
   if (packetSize > 0) {
     uint32_t t1 = millis();
+#ifdef BADGE_DEBUG
+    traceQueue(TRACE_RX, activeSeq, (uint8_t)packetSize);
+#endif
     char data[PACKET_BUFFER_BYTES];
     uint8_t n = 0;
     while (LoRa.available()) {
@@ -447,8 +466,17 @@ void serviceRadio() {
       }
     }
     uint16_t ackSeq;
-    bool valid = Protocol::parseAck(data, n, ackSeq) && ackSeq == activeSeq;
+    bool parsedAck = Protocol::parseAck(data, n, ackSeq);
+    bool valid = parsedAck && ackSeq == activeSeq;
+#ifdef BADGE_DEBUG
+    if (!parsedAck) traceQueue(n == PACKET_ACK_BYTES ? TRACE_REJECT_FORMAT : TRACE_REJECT_LEN,
+                               activeSeq, n);
+    else if (ackSeq != activeSeq) traceQueue(TRACE_REJECT_SEQ, activeSeq, (uint8_t)ackSeq);
+#endif
     if (valid && (uint32_t)(t1 - t0) <= ACK_TIMEOUT_MS) {
+#ifdef BADGE_DEBUG
+      traceQueue(TRACE_ACK_RX, activeSeq, 0);
+#endif
       lastRssi = (int16_t)LoRa.packetRssi();
       lastSnrQuarter = Protocol::snrToQuarter(LoRa.packetSnr());
       finishTrial(true, t1);
@@ -487,6 +515,9 @@ void serviceRadio() {
     }
   }
   if ((uint32_t)(millis() - ackDeadline) < TIMER_HALF_RANGE_MS) {
+#ifdef BADGE_DEBUG
+    traceQueue(TRACE_ACK_TIMEOUT, activeSeq, 0);
+#endif
     uint32_t timeoutAt = millis();
     finishTrial(false, timeoutAt);
     state = IDLE;
@@ -731,6 +762,9 @@ void serviceButton() {
       if (pressSuppressed || state == WAIT_ACK) {
         pressSuppressed = true;
       } else if (!modeTest && state == IDLE) {
+#ifdef BADGE_DEBUG
+        traceQueue(TRACE_BUTTON, 0, 1);
+#endif
         beginTrial(zone, true);
       }
     } else if (pressActive) {
@@ -843,6 +877,9 @@ void setup() {
   pinMode(STATUS_LED_PIN, OUTPUT);
   Serial.begin(SERIAL_BAUD);
   delay(BOOT_SETTLE_MS);
+#ifdef BADGE_DEBUG
+  traceQueue(TRACE_BOOT, 0, 0); // ATmega328P bootloaders may clear MCUSR before setup.
+#endif
   bool held = digitalRead(BUTTON_PIN) == LOW;
   bootModeTest = held ? 1 : 0;
   modeTest = bootModeTest;
@@ -852,6 +889,10 @@ void setup() {
   Serial.println(F("# Antenna must be attached before power-up"));
   printHeader();
   if (!radioBegin()) {
+#ifdef BADGE_DEBUG
+    traceQueue(TRACE_RADIO_FAIL, 0, 0);
+    traceFlush('B');
+#endif
     Serial.println(F("# LoRa begin failed"));
     while (true) {
       digitalWrite(STATUS_LED_PIN, HIGH);
@@ -860,6 +901,9 @@ void setup() {
       delay(LED_PULSE_MS);
     }
   }
+#ifdef BADGE_DEBUG
+  traceQueue(TRACE_RADIO_OK, 0, 0);
+#endif
   for (uint8_t i = 0; i < (modeTest ? TEST_MODE_FLASH_COUNT : 1); i++) {
     digitalWrite(STATUS_LED_PIN, HIGH);
     delay(LED_PULSE_MS);
@@ -868,6 +912,9 @@ void setup() {
       delay(LED_PULSE_MS);
     }
   }
+#ifdef BADGE_DEBUG
+  traceFlush('B');
+#endif
 }
 // Service commands, button, ACK wait, scheduled trials, and LED timing.
 void loop() {
