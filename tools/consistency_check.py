@@ -407,11 +407,11 @@ def check_c8():
                 delays.append((relative, number, line.strip()))
     detail_delays = {
         ("src/badge/main.cpp", 106): "2 ms ADC reference settling in readVcc; invoked by BATT/STATUS",
-        ("src/badge/main.cpp", 839): "50 ms boot settle before mode sampling",
-        ("src/badge/main.cpp", 851): "failure indication LED high interval after radio init fails",
-        ("src/badge/main.cpp", 853): "failure indication LED low interval after radio init fails",
-        ("src/badge/main.cpp", 858): "startup mode flash high interval",
-        ("src/badge/main.cpp", 861): "gap between startup mode flashes",
+        ("src/badge/main.cpp", 845): "50 ms boot settle before mode sampling",
+        ("src/badge/main.cpp", 858): "failure indication LED high interval after radio init fails",
+        ("src/badge/main.cpp", 860): "failure indication LED low interval after radio init fails",
+        ("src/badge/main.cpp", 865): "startup mode flash high interval",
+        ("src/badge/main.cpp", 868): "gap between startup mode flashes",
         ("src/bringup_badge_io/main.cpp", 6): "2 ms ADC reference settling in periodic bring-up sample",
     }
     allowed_runtime_delays = {
