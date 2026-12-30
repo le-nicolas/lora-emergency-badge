@@ -7,7 +7,9 @@
 enum TraceCode : uint8_t {
   TRACE_BOOT, TRACE_RADIO_OK, TRACE_RADIO_FAIL, TRACE_BUTTON, TRACE_TX_START,
   TRACE_TX_END, TRACE_RX, TRACE_REJECT_LEN, TRACE_REJECT_FORMAT, TRACE_REJECT_SEQ,
-  TRACE_ACK_TX, TRACE_ACK_RX, TRACE_ACK_TIMEOUT, TRACE_EEPROM, TRACE_LCD, TRACE_BUZZER
+  TRACE_ACK_TX, TRACE_ACK_RX, TRACE_ACK_TIMEOUT, TRACE_EEPROM, TRACE_LCD, TRACE_BUZZER,
+  TRACE_STORE, TRACE_REINIT, TRACE_BTN_IGNORED, TRACE_RADIO_LOST, TRACE_NO_LCD,
+  TRACE_RESET_IN_TRIAL
 };
 
 struct TraceRecord {
@@ -41,6 +43,12 @@ inline const __FlashStringHelper *traceName(uint8_t code) {
   case TRACE_EEPROM: return F("EEPROM");
   case TRACE_LCD: return F("LCD");
   case TRACE_BUZZER: return F("BUZZ");
+  case TRACE_STORE: return F("STORE");
+  case TRACE_REINIT: return F("REINIT");
+  case TRACE_BTN_IGNORED: return F("BTN_IGNORED");
+  case TRACE_RADIO_LOST: return F("RADIO_LOST");
+  case TRACE_NO_LCD: return F("NO_LCD");
+  case TRACE_RESET_IN_TRIAL: return F("RESET_IN_TRIAL");
   default: return F("UNKNOWN");
   }
 }
@@ -78,6 +86,20 @@ inline void traceFlush(char role) {
   traceCount = 0;
   traceDropped = 0;
 }
+// Report once when the radio stops answering as an SX127x in LoRa mode.
+// Call only after radio.h is included.
+#define TRACE_CHECK_RADIO()                                                        \
+  do {                                                                             \
+    static uint32_t checkedAt = 0;                                                 \
+    static bool lost = false;                                                      \
+    if ((uint32_t)(millis() - checkedAt) >= 1000UL) {                              \
+      checkedAt = millis();                                                        \
+      const uint8_t version = radioReadRegister(0x42);                             \
+      const bool bad = version != 0x12 || !(radioReadRegister(0x01) & 0x80);       \
+      if (bad && !lost) traceQueue(TRACE_RADIO_LOST, 0, version);                  \
+      lost = bad;                                                                  \
+    }                                                                              \
+  } while (0)
 #endif
 
 #endif

@@ -41,6 +41,8 @@ def read_events(path: Path, expected_role: str) -> list[Event]:
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         match = EVENT_RE.match(line.strip())
         if not match or match["role"] != expected_role:
+            if line.startswith(f"#{expected_role},"):
+                events.append(Event(expected_role, 0, None, 0, max(reboot, 0), "CUT_LINE"))
             continue
         if match["code"] == "BOOT":
             reboot += 1
@@ -52,6 +54,37 @@ def read_events(path: Path, expected_role: str) -> list[Event]:
     return events
 
 
+KNOWN_CODES = {
+    "BOOT", "RADIO_OK", "RADIO_FAIL", "BTN", "TX_START", "TX_END", "RX", "REJECT_LEN",
+    "REJECT_FORMAT", "REJECT_SEQ", "ACK_TX", "RX_ACK", "ACK_TIMEOUT", "EEPROM", "LCD",
+    "BUZZ", "STORE", "REINIT", "BTN_IGNORED", "RADIO_LOST", "NO_LCD", "RESET_IN_TRIAL",
+}
+
+
+def notices(events: list[Event]) -> list[str]:
+    """Report cut lines and board-level faults that belong to no single trial."""
+    out = []
+    for e in events:
+        where = f"{'Badge' if e.role == 'B' else 'Gateway'} boot {e.reboot + 1} at {e.ms} ms"
+        if e.code not in KNOWN_CODES:
+            out.append(f"{where}: unknown code {e.code}; the line is probably cut off.")
+        elif e.code == "RADIO_LOST":
+            out.append(f"{where}: radio stopped answering in LoRa mode; reset this unit.")
+        elif e.code == "NO_LCD":
+            out.append(f"{where}: LCD did not answer on I2C.")
+        elif e.code == "RESET_IN_TRIAL":
+            out.append(f"{where}: the previous run reset during a trial.")
+        elif e.code == "STORE" and e.extra == "arg=0":
+            out.append(f"{where}: no valid EEPROM header; counters and log start empty.")
+        elif e.code == "STORE" and e.extra in ("arg=1", "arg=2"):
+            out.append(f"{where}: only one EEPROM header copy is valid (normal on first use).")
+        elif e.code == "REINIT" and e.extra == "arg=0":
+            out.append(f"{where}: radio reinitialization failed.")
+        elif e.code == "BTN_IGNORED":
+            out.append(f"{where}: button press ignored ({e.extra}).")
+    return out
+
+
 def explain(trial: int, badge: list[Event], gateway: list[Event],
             zone: int | None = None) -> tuple[str, str, str]:
     b = [event for event in badge if event.trial == trial and (zone is None or event.zone == zone)]
@@ -60,6 +93,10 @@ def explain(trial: int, badge: list[Event], gateway: list[Event],
     gc = [event.code for event in g]
     if "RADIO_FAIL" in bc:
         return "badge radio initialization", "Radio init failed on the badge.", "Check badge power, SPI wiring, reset/NSS pins, and radio module."
+    if any(e.code == "TX_END" and e.extra == "arg=0" for e in b):
+        return "badge TX failed", "The badge radio never reported TX done. This is not RF loss.", "Check radio supply and SPI wiring; exclude this trial from delivery statistics."
+    if any(e.code == "ACK_TX" and e.extra == "arg=0" for e in g):
+        return "gateway ACK TX failed", "The gateway received the alert but its radio never finished sending the ACK.", "Check gateway radio supply and SPI wiring; exclude this trial from delivery statistics."
     if "TX_START" not in bc:
         if "BTN" not in bc:
             return "before button acceptance", "No accepted-button event was captured.", "Check button wiring, pull-up, debounce, boot mode, and badge capture completeness."
@@ -152,6 +189,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         if event.code == "RADIO_FAIL":
             role = "badge" if event.role == "B" else "gateway"
             print(f"{role.title()} boot {event.reboot}: radio initialization failed. Check power, SPI wiring, reset/NSS pins, and module; event evidence cannot distinguish wiring from a failed radio.")
+    for line in notices(badge + gateway):
+        print(line)
     results = analyze(badge, gateway)
     for group, (stage, cause, next_step) in results:
         zone_text = "?" if group.zone is None else str(group.zone)

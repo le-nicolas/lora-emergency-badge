@@ -46,6 +46,9 @@ uint32_t t0 = 0, ackDeadline = 0, scheduledStart = 0;
 uint16_t activeSeq = 0, latency = 0, zoneZeroSeq = 0;
 #ifdef BADGE_DEBUG
 uint16_t traceTrialOverride = 0;
+// Survives a reset without power loss; random after a true power-up.
+static uint32_t traceInTrial __attribute__((section(".noinit")));
+static const uint32_t TRACE_IN_TRIAL_MAGIC = 0x7A1A1B0CUL;
 #endif
 uint8_t activeZone = 1;
 int16_t lastRssi = 0;
@@ -116,6 +119,9 @@ void loadStore() {
   }
   const bool valid0 = validHeader(copies[0]);
   const bool valid1 = validHeader(copies[1]);
+#ifdef BADGE_DEBUG
+  traceQueue(TRACE_STORE, 0, (valid0 ? 1 : 0) | (valid1 ? 2 : 0));
+#endif
   activeHeaderCopy = 255;
   headerSequence = 0;
   headerValid = false;
@@ -410,6 +416,9 @@ void beginTrial(uint8_t trialZone, bool includePress) {
 #endif
   LoRa.beginPacket();
   LoRa.print(packet);
+#ifdef BADGE_DEBUG
+  traceInTrial = TRACE_IN_TRIAL_MAGIC;
+#endif
   const bool txResult = radioEndPacketWithDeadline();
 #ifdef BADGE_DEBUG
   traceQueue(TRACE_TX_END, activeSeq, txResult ? 1 : 0, z);
@@ -419,6 +428,9 @@ void beginTrial(uint8_t trialZone, bool includePress) {
     if (!radioBegin()) {
       txReinitFailed = true;
     }
+#ifdef BADGE_DEBUG
+    traceQueue(TRACE_REINIT, activeSeq, txReinitFailed ? 0 : 1, z);
+#endif
   }
   pressToTx = (uint32_t)(t0Micros - firstEdgeMicros) / MICROSECONDS_PER_TENTH_MILLISECOND;
   ackDeadline = t0 + ACK_TIMEOUT_MS;
@@ -523,6 +535,7 @@ void finishTrial(bool got, uint32_t t1) {
               got, latency, onTime, lastRssi, lastSnrQuarter);
   }
 #ifdef BADGE_DEBUG
+  traceInTrial = 0;
   traceFlush('B');
 #endif
 }
@@ -862,12 +875,20 @@ void serviceButton() {
       longHandled = false;
       if (pressSuppressed || state == WAIT_ACK) {
         pressSuppressed = true;
+#ifdef BADGE_DEBUG
+        traceQueue(TRACE_BTN_IGNORED, 0, 1);
+#endif
       } else if (!modeTest && state == IDLE) {
 #ifdef BADGE_DEBUG
         traceQueue(TRACE_BUTTON, store.sent[zone] < MAX_TRIALS ? store.sent[zone] + 1 : 0, 1, zone);
 #endif
         beginTrial(zone, true);
       }
+#ifdef BADGE_DEBUG
+      else if (!modeTest) {
+        traceQueue(TRACE_BTN_IGNORED, 0, 2);
+      }
+#endif
     } else if (pressActive) {
       uint32_t duration = now - pressStarted;
       pressActive = false;
@@ -980,6 +1001,8 @@ void setup() {
   delay(BOOT_SETTLE_MS);
 #ifdef BADGE_DEBUG
   traceQueue(TRACE_BOOT, 0, 0); // ATmega328P bootloaders may clear MCUSR before setup.
+  if (traceInTrial == TRACE_IN_TRIAL_MAGIC) traceQueue(TRACE_RESET_IN_TRIAL, 0, 1);
+  traceInTrial = 0;
 #endif
   bool held = digitalRead(BUTTON_PIN) == LOW;
   bootModeTest = held ? 1 : 0;
@@ -1052,4 +1075,10 @@ void loop() {
     Serial.println(F("# TEST block complete"));
   }
   serviceLed();
+#ifdef BADGE_DEBUG
+  if (state != WAIT_ACK) {
+    TRACE_CHECK_RADIO();
+    traceFlush('B');
+  }
+#endif
 }

@@ -2,9 +2,9 @@ import unittest
 from pathlib import Path
 
 if __package__:
-    from .diagnose import analyze, explain, read_events
+    from .diagnose import Event, analyze, explain, notices, read_events
 else:
-    from diagnose import analyze, explain, read_events
+    from diagnose import Event, analyze, explain, notices, read_events
 
 
 ROOT = Path(__file__).resolve().parent
@@ -56,6 +56,22 @@ class DiagnoseSamples(unittest.TestCase):
         keys = [(group.badge_reboot, group.zone, group.trial) for group, _result in groups]
         self.assertEqual(keys, [(0, 1, 1), (1, 1, 1)])
         self.assertTrue(all(result[0] == "reboot correlation ambiguous" for _group, result in groups))
+
+
+class DiagnoseFaults(unittest.TestCase):
+    def events(self, role, *items):
+        return [Event(role, i, 1, 1, 0, code, extra) for i, (code, extra) in enumerate(items)]
+
+    def test_badge_tx_failure_is_not_rf_loss(self):
+        badge = self.events("B", ("TX_START", ""), ("TX_END", "arg=0"), ("ACK_TIMEOUT", ""))
+        self.assertEqual(explain(1, badge, [])[0], "badge TX failed")
+
+    def test_gateway_ack_failure(self):
+        gateway = self.events("G", ("RX", ""), ("ACK_TX", "arg=0"))
+        self.assertEqual(explain(1, [], gateway)[0], "gateway ACK TX failed")
+
+    def test_cut_code_is_flagged(self):
+        self.assertIn("cut off", notices(self.events("B", ("RX_AC", "")))[0])
 
 
 if __name__ == "__main__":

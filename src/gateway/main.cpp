@@ -127,6 +127,8 @@ void setup() {
   writeReady();
 #ifdef GATEWAY_DEBUG
   traceQueue(TRACE_LCD, 0, 0);
+  Wire.beginTransmission(LCD_I2C_ADDR);
+  if (Wire.endTransmission() != 0) traceQueue(TRACE_NO_LCD, 0, LCD_I2C_ADDR);
   traceQueue(TRACE_BUZZER, 0, 0);
   traceFlush('G');
 #endif
@@ -187,6 +189,7 @@ void loop() {
   int packetSize = LoRa.parsePacket();
   if (packetSize == 0) {
 #ifdef GATEWAY_DEBUG
+    TRACE_CHECK_RADIO();
     traceFlush('G');
 #endif
     return;
@@ -244,6 +247,9 @@ void loop() {
     Serial.println(seq);
     if (!radioBegin()) {
       Serial.println(F("# radio reinit failed"));
+#ifdef GATEWAY_DEBUG
+      traceQueue(TRACE_REINIT, seq, 0, zone);
+#endif
     }
   }
   bool duplicate = previousValid[zone] && previousId[zone] == id && previousSeq[zone] == seq;
