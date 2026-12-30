@@ -579,11 +579,21 @@ bool bug12AckSequenceLatencyAndChecksumAreEnforced() {
 
 bool bug13TxDonePollingDoesNotNeedDio0() {
   bootManual();
-  LoRa.dio0InterruptAvailable = false;
   const bool completed = radioEndPacketWithDeadline();
-  LoRa.dio0InterruptAvailable = true;
-  return require(completed,
-                 "TX completion is detected over SPI even when DIO0 interrupt is unavailable");
+  bootManual();
+  LoRa.radioResetsDuringTx = true;
+  const bool resetRejected = !radioEndPacketWithDeadline();
+  bootManual();
+  LoRa.radioResetsDuringTx = true;
+  const uint16_t startsBefore = LoRa.beginCount;
+  shortButtonPress();
+  const bool resetLoggedAsFailure = state == IDLE && store.sent[FIRST_REAL_ZONE] == 1 &&
+                                    store.received[FIRST_REAL_ZONE] == 0 &&
+                                    Serial.output.find("Zone 1,1,") != std::string::npos &&
+                                    Serial.output.find(",-,0,") != std::string::npos &&
+                                    LoRa.beginCount > startsBefore;
+  return require(completed && resetRejected && resetLoggedAsFailure,
+                 "SPI detects TX_DONE without DIO0 and radio reset is logged as failed trial");
 }
 
 bool bug14TxFailureAdvancesOrEndsModes() {

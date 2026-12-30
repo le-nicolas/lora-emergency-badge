@@ -52,6 +52,7 @@ int16_t lastRssi = 0;
 int8_t lastSnrQuarter = 0;
 bool received = false, onTime = false;
 bool txReinitFailed = false;
+bool txFailedPending = false;
 uint8_t blockDone = 0, calRemaining = 0;
 uint32_t intervalMs = TEST_INTERVAL_MS;
 bool calMode = false, walkMode = false, testBlockActive = false;
@@ -429,8 +430,7 @@ void beginTrial(uint8_t trialZone, bool includePress) {
   }
   scheduledStart = t0;
   if (!txResult) {
-    finishTrial(false, millis());
-    state = IDLE;
+    txFailedPending = true;
     Serial.println(txReinitFailed ? F("# TX timeout; radio reinit failed")
                                   : F("# TX timeout; radio reinitialized"));
     txReinitFailed = false;
@@ -531,7 +531,9 @@ void serviceRadio() {
   if (state != WAIT_ACK) {
     return;
   }
-  int packetSize = LoRa.parsePacket();
+  const bool txFailed = txFailedPending;
+  txFailedPending = false;
+  int packetSize = txFailed ? 0 : LoRa.parsePacket();
   if (packetSize > 0) {
     uint32_t t1 = millis();
 #ifdef BADGE_DEBUG
@@ -596,7 +598,7 @@ void serviceRadio() {
       return;
     }
   }
-  if ((uint32_t)(millis() - ackDeadline) < TIMER_HALF_RANGE_MS) {
+  if (txFailed || (uint32_t)(millis() - ackDeadline) < TIMER_HALF_RANGE_MS) {
 #ifdef BADGE_DEBUG
     traceQueue(TRACE_ACK_TIMEOUT, activeSeq, 0, activeZone);
 #endif

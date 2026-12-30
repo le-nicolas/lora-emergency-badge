@@ -8,8 +8,6 @@
 #include <vector>
 
 static const int PA_OUTPUT_PA_BOOST_PIN = 1;
-void hostsimAdvanceMs(uint32_t duration);
-
 class HostLoRa {
  public:
   std::vector<std::string> txPackets;
@@ -17,13 +15,19 @@ class HostLoRa {
   uint16_t beginCount = 0;
   uint16_t asyncEndCount = 0;
   bool txStuck = false;
+  bool radioResetsDuringTx = false;
   bool beginResult = true;
-  void (*txDoneCallback)() = 0;
-  bool dio0InterruptAvailable = true;
+  uint8_t opMode = 0x81;
+  uint8_t irqFlags = 0;
 
   void setPins(int, int, int) {}
   void setSPIFrequency(uint32_t) {}
-  bool begin(uint32_t) { ++beginCount; return beginResult; }
+  bool begin(uint32_t) {
+    ++beginCount;
+    opMode = 0x81;
+    irqFlags = 0;
+    return beginResult;
+  }
   void setTxPower(uint8_t, int) {}
   void setSpreadingFactor(uint8_t) {}
   void setSignalBandwidth(uint32_t) {}
@@ -44,22 +48,25 @@ class HostLoRa {
   int endPacket(bool async) {
     if (async) ++asyncEndCount;
     txPackets.push_back(currentTx_);
-    if (async && !txStuck && dio0InterruptAvailable && txDoneCallback) txDoneCallback();
+    if (async && radioResetsDuringTx) {
+      opMode = 0;
+      irqFlags = 0;
+    } else if (async) {
+      opMode = 0x83;
+      irqFlags = txStuck ? 0 : 0x08;
+    }
     return 1;
   }
-  void onTxDone(void (*callback)()) { txDoneCallback = callback; }
   uint8_t readRegister(uint8_t address) {
-    if (address == 0x12) {
-      if (txStuck) {
-        hostsimAdvanceMs(1);
-        return 0;
-      }
-      return 0x08;
-    }
+    if (address == 0x01) return opMode;
+    if (address == 0x12) return irqFlags;
     return 0;
   }
-  void writeRegister(uint8_t, uint8_t) {}
-  void idle() {}
+  void writeRegister(uint8_t address, uint8_t value) {
+    if (address == 0x01) opMode = value;
+    if (address == 0x12) irqFlags &= (uint8_t)~value;
+  }
+  void idle() { opMode = 0x81; }
   int parsePacket() {
     if (rxPackets.empty()) {
       rxActive_ = false;
@@ -94,9 +101,10 @@ class HostLoRa {
     beginCount = 0;
     asyncEndCount = 0;
     txStuck = false;
+    radioResetsDuringTx = false;
     beginResult = true;
-    txDoneCallback = 0;
-    dio0InterruptAvailable = true;
+    opMode = 0x81;
+    irqFlags = 0;
   }
 
  private:
