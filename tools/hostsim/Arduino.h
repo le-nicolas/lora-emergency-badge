@@ -100,6 +100,7 @@ extern HostSerial Serial;
 uint32_t millis();
 uint32_t micros();
 void delay(uint32_t);
+void yield();
 int digitalRead(uint8_t);
 void digitalWrite(uint8_t, uint8_t);
 void pinMode(uint8_t, uint8_t);

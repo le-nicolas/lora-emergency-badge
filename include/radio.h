@@ -34,6 +34,7 @@ inline bool radioEndPacketWithDeadline() {
       LoRa.onTxDone(0);
       return false;
     }
+    yield();
   }
   LoRa.onTxDone(0);
   return true;
