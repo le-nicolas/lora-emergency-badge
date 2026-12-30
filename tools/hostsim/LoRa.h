@@ -19,6 +19,7 @@ class HostLoRa {
   bool txStuck = false;
   bool beginResult = true;
   void (*txDoneCallback)() = 0;
+  bool dio0InterruptAvailable = true;
 
   void setPins(int, int, int) {}
   void setSPIFrequency(uint32_t) {}
@@ -43,7 +44,7 @@ class HostLoRa {
   int endPacket(bool async) {
     if (async) ++asyncEndCount;
     txPackets.push_back(currentTx_);
-    if (async && !txStuck && txDoneCallback) txDoneCallback();
+    if (async && !txStuck && dio0InterruptAvailable && txDoneCallback) txDoneCallback();
     return 1;
   }
   void onTxDone(void (*callback)()) { txDoneCallback = callback; }
@@ -95,6 +96,7 @@ class HostLoRa {
     txStuck = false;
     beginResult = true;
     txDoneCallback = 0;
+    dio0InterruptAvailable = true;
   }
 
  private:

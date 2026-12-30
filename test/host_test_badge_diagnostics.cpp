@@ -577,6 +577,50 @@ bool bug12AckSequenceLatencyAndChecksumAreEnforced() {
                  "wrong ACK sequence is rejected, nonzero latency is measured, checksum selects valid copy");
 }
 
+bool bug13TxDonePollingDoesNotNeedDio0() {
+  bootManual();
+  LoRa.dio0InterruptAvailable = false;
+  const bool completed = radioEndPacketWithDeadline();
+  LoRa.dio0InterruptAvailable = true;
+  return require(completed,
+                 "TX completion is detected over SPI even when DIO0 interrupt is unavailable");
+}
+
+bool bug14TxFailureAdvancesOrEndsModes() {
+  LoRa.txStuck = false;
+  bootBadge(true);
+  LoRa.txStuck = true;
+  startTestBlock();
+  loop();
+  const bool testAdvanced = testBlockActive && blockDone == 1 && state == TEST_GAP;
+
+  LoRa.txStuck = false;
+  bootManual();
+  LoRa.txStuck = true;
+  serialCommand("CAL 2 1");
+  loop();
+  const bool calAdvanced = calMode && calRemaining == 1 && state == CAL_GAP;
+
+  LoRa.txStuck = false;
+  bootManual();
+  LoRa.txStuck = true;
+  serialCommand("WALK");
+  loop();
+  const bool walkAdvanced = walkMode && state == WALK_GAP;
+
+  LoRa.txStuck = false;
+  bootManual();
+  LoRa.txStuck = true;
+  shortButtonPress();
+  LoRa.txStuck = false;
+  shortButtonPress();
+  const bool manualRecovered = state == WAIT_ACK && activeOutput == STUDY_OUTPUT;
+  acknowledgeActive();
+  const bool normalRow = Serial.output.find("Zone 1,2,") != std::string::npos;
+  return require(testAdvanced && calAdvanced && walkAdvanced && manualRecovered && normalRow,
+                 "TX failure advances TEST/CAL/WALK like ACK timeout and later manual press logs normally");
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -619,6 +663,12 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[1], "bug12") == 0) {
     return bug12AckSequenceLatencyAndChecksumAreEnforced() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug13") == 0) {
+    return bug13TxDonePollingDoesNotNeedDio0() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug14") == 0) {
+    return bug14TxFailureAdvancesOrEndsModes() ? 0 : 1;
   }
   std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
   return 2;
