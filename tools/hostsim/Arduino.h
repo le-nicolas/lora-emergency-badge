@@ -15,7 +15,14 @@
 #define REFS0 6
 #define ADSC 6
 #define _BV(bit) (1U << (bit))
-#define bit_is_set(value, bit) (((value) & _BV(bit)) != 0)
+inline bool hostBitIsSet(volatile uint8_t &value, uint8_t bit) {
+  const bool set = (value & _BV(bit)) != 0;
+  if (set && bit == ADSC) {
+    value &= (uint8_t)~_BV(ADSC); // Model completion of one ADC conversion.
+  }
+  return set;
+}
+#define bit_is_set(value, bit) hostBitIsSet(value, bit)
 #define F(text) (text)
 
 extern volatile uint8_t ADMUX;
