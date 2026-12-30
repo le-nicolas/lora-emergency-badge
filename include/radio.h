@@ -57,6 +57,10 @@ inline bool radioEndPacketWithDeadline() {
     const uint8_t opMode = radioReadRegister(RADIO_REG_OP_MODE);
     if ((opMode & RADIO_MODE_LONG_RANGE) == 0 ||
         (opMode & 0x07) != RADIO_MODE_TX) {
+      if (radioReadRegister(RADIO_REG_IRQ_FLAGS) & RADIO_IRQ_TX_DONE) {
+        radioWriteRegister(RADIO_REG_IRQ_FLAGS, RADIO_IRQ_TX_DONE);
+        return true;
+      }
       return false;
     }
     if ((uint32_t)(millis() - started) >= RADIO_TX_TIMEOUT_MS) {

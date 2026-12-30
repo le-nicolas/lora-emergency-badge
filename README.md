@@ -91,7 +91,7 @@ Use `badge` and `gateway` for Nano boards with the new bootloader. If upload syn
 
 ## Radio and packet behavior
 
-Both units share the same setup: 433 MHz, 15 dBm PA_BOOST, SF7, 125 kHz bandwidth, coding rate 4/5, CRC enabled, sync word `0x5A`, and 1 MHz SPI. A radio initialization failure prints a `#`-prefixed message and halts; the gateway also shows the failure on its LCD and the badge blinks its LED. Both units poll asynchronous TX completion for at most 250 ms. On expiry they report `# TX timeout`, reinitialize the radio, and do not retry the packet. The badge records a failed trial; the gateway continues processing the received alert after the failed ACK attempt.
+Both units share the same setup: 433 MHz, 15 dBm PA_BOOST, SF7, 125 kHz bandwidth, coding rate 4/5, CRC enabled, sync word `0x5A`, and 1 MHz SPI. A radio initialization failure prints a `#`-prefixed message and halts; the gateway also shows the failure on its LCD and the badge blinks its LED. Both units poll the SX1278 TX-done register over SPI for at most 250 ms; they do not require a DIO0 interrupt for TX completion. Leaving TX mode without TX_DONE, including a radio reset, is a failure. On failure they report `# TX timeout`, reinitialize the radio, and do not retry the packet. The badge records a failed trial; the gateway continues processing the received alert after the failed ACK attempt.
 
 The installed LoRa 0.8.0 `LoRa.cpp` was inspected. `parsePacket()` puts the radio into single-receive mode when it is not already receiving. A successfully received packet puts it in standby, and the next `parsePacket()` poll starts single receive again. Therefore neither the gateway nor badge calls `LoRa.receive()`.
 
