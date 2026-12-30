@@ -17,4 +17,19 @@ inline bool radioBegin() {
   LoRa.enableCrc();
   return true;
 }
+// Start TX asynchronously and poll TX_DONE against a rollover-safe deadline.
+inline bool radioEndPacketWithDeadline() {
+  if (!LoRa.endPacket(true)) {
+    return false;
+  }
+  const uint32_t started = millis();
+  while ((LoRa.readRegister(0x12) & 0x08) == 0) {
+    if ((uint32_t)(millis() - started) >= RADIO_TX_TIMEOUT_MS) {
+      LoRa.idle();
+      return false;
+    }
+  }
+  LoRa.writeRegister(0x12, 0x08);
+  return true;
+}
 #endif

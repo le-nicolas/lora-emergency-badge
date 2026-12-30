@@ -231,12 +231,19 @@ void loop() {
   Protocol::buildAck(ack, sizeof ack, seq);
   LoRa.beginPacket();
   LoRa.print(ack);
+  const bool ackResult = radioEndPacketWithDeadline();
 #ifdef GATEWAY_DEBUG
-  int ackResult = LoRa.endPacket();
   traceQueue(TRACE_ACK_TX, seq, ackResult ? 1 : 0, zone);
-#else
-  LoRa.endPacket();
 #endif
+  if (!ackResult) {
+    Serial.print(F("# ACK TX timeout zone="));
+    Serial.print(zone);
+    Serial.print(F(" trial="));
+    Serial.println(seq);
+    if (!radioBegin()) {
+      Serial.println(F("# radio reinit failed"));
+    }
+  }
   bool duplicate = previousValid[zone] && previousId[zone] == id && previousSeq[zone] == seq;
   previousValid[zone] = true;
   previousId[zone] = id;

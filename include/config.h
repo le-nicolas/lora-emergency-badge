@@ -128,6 +128,7 @@ static const uint32_t SERIAL_BAUD = 57600UL;
 static const uint32_t SOFTWARE_CLOCK_DAY_SECONDS = 86400UL;
 static const uint32_t MICROSECONDS_PER_TENTH_MILLISECOND = 100UL;
 static const uint32_t TIMER_HALF_RANGE_MS = 0x80000000UL;
+static const uint16_t RADIO_TX_TIMEOUT_MS = 250U;
 static const uint8_t RADIO_BRINGUP_PONG_PREFIX_BYTES = 5U;
 static const uint8_t BANDGAP_MUX = 0x0E;
 

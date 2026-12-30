@@ -25,6 +25,7 @@ void bootBadge(bool testMode) {
   zone = FIRST_REAL_ZONE;
   clockSetAt = 0;
   clockSetSeconds = 0;
+  clockIsSet = false;
   state = IDLE;
   activeOutput = STUDY_OUTPUT;
   t0 = 0;
@@ -533,6 +534,45 @@ bool bug10BadgeTxDeadlineReinitializesRadio() {
                  "stuck badge TX reaches deadline, reports failure, and reinitializes radio");
 }
 
+bool bug11ClockWarningDoesNotBlockManualStart() {
+  hostsim::reset();
+  hostsim::setButtonPressed(false);
+  setup();
+  const bool warned = Serial.output.find("# clock not set") != std::string::npos;
+  shortButtonPress();
+  const bool pressStarted = state == WAIT_ACK;
+  acknowledgeActive();
+  serialCommand("SETTIME 12:34:56");
+  loop();
+  loop();
+  loop();
+  const bool setAccepted = clockSetSeconds == 12UL * 3600UL + 34UL * 60UL + 56UL;
+  return require(warned && pressStarted && setAccepted,
+                 "boot warns when clock is unset, manual press still starts, SETTIME sets clock");
+}
+
+bool bug12AckSequenceLatencyAndChecksumAreEnforced() {
+  bootManual();
+  shortButtonPress();
+  hostsim::injectRadio("ACK|#002");
+  loop();
+  const bool wrongAckRejected = state == WAIT_ACK && store.received[FIRST_REAL_ZONE] == 0;
+  hostsim::advanceMs(123);
+  acknowledgeActive();
+  const bool measuredLatency = latency > 0 && Serial.output.find(",0.000,1,") == std::string::npos;
+
+  bootManual();
+  store.sent[FIRST_REAL_ZONE] = 4;
+  saveHeader();
+  const uint8_t newest = activeHeaderCopy;
+  EEPROM.update((uint16_t)newest * EEPROM_HEADER_COPY_BYTES + EEPROM_HEADER_CHECKSUM_ADDR,
+                (uint8_t)(EEPROM.read((uint16_t)newest * EEPROM_HEADER_COPY_BYTES +
+                                      EEPROM_HEADER_CHECKSUM_ADDR) ^ 0x5A));
+  loadStore();
+  return require(wrongAckRejected && measuredLatency && store.sent[FIRST_REAL_ZONE] == 0,
+                 "wrong ACK sequence is rejected, nonzero latency is measured, checksum selects valid copy");
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -569,6 +609,12 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[1], "bug10") == 0) {
     return bug10BadgeTxDeadlineReinitializesRadio() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug11") == 0) {
+    return bug11ClockWarningDoesNotBlockManualStart() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug12") == 0) {
+    return bug12AckSequenceLatencyAndChecksumAreEnforced() ? 0 : 1;
   }
   std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
   return 2;

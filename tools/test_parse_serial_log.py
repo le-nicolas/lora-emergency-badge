@@ -126,6 +126,40 @@ class ParseSerialLogTests(unittest.TestCase):
                     ],
                 )
 
+    def test_cut_off_latest_cal_row_fails_without_falling_back(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            capture = Path(temporary) / "cut.txt"
+            capture.write_text(
+                "CAL,Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB\n"
+                "CAL,1,10,20,0.010,1,-90,1.00\n"
+                "CAL,Trial,StartMs,EndMs,Latency_s,Received,RSSI_dBm,SNR_dB\n"
+                "CAL,2,20,30,0.010,1,-90\n",
+                encoding="utf-8",
+            )
+            result = self.invoke("timer", capture, "-o", Path(temporary) / "out.csv")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("malformed", result.stderr.lower())
+
+    def test_press_rejects_duplicate_zone_trial_across_sessions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            first = Path(temporary) / "session1.txt"
+            second = Path(temporary) / "session2.txt"
+            first.write_text(
+                "Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms\n"
+                "Zone 1,1,00:00:01,0.100,1,1,-90,1.00,10.0\n",
+                encoding="utf-8",
+            )
+            second.write_text(
+                "Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms\n"
+                "Zone 1,1,00:00:02,0.100,1,1,-90,1.00,11.0\n",
+                encoding="utf-8",
+            )
+            result = self.invoke(
+                "press", first, second, "-o", Path(temporary) / "out.csv"
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("duplicate", result.stderr.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

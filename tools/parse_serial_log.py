@@ -92,14 +92,21 @@ def run_cal(args):
         print("requested CAL run {} does not exist".format(args.run), file=sys.stderr)
     elif args.run is not None:
         index = args.run - 1
+        if runs[index]["malformed"]:
+            print("requested CAL run {} contains a malformed or cut-off row".format(args.run), file=sys.stderr)
     else:
-        complete = [i for i, run in enumerate(runs) if run["rows"] and not run["malformed"]]
-        if complete:
-            index = complete[-1]
+        if runs and runs[-1]["malformed"]:
+            print("latest CAL run contains a malformed or cut-off row; refusing to fall back", file=sys.stderr)
+        elif runs and runs[-1]["rows"]:
+            index = len(runs) - 1
         else:
             print("no complete CAL run found", file=sys.stderr)
     if index is not None:
-        run_rows = runs[index]["rows"]
+        if not runs[index]["malformed"]:
+            run_rows = runs[index]["rows"]
+        else:
+            index = None
+    if index is not None:
         print(
             "using CAL run {} of {} (firmware has no explicit run-end marker)".format(
                 index + 1, len(runs)
@@ -273,6 +280,12 @@ def run_press(args):
             print("cannot read capture {}: {}".format(path, error), file=sys.stderr)
             skipped += 1
             continue
+        duplicate = (set(badge) & set(badge_rows)) | (set(gateway) & set(gateway_rows))
+        if duplicate:
+            rendered = ", ".join("Zone {}, Trial {}".format(*key) for key in sorted(duplicate))
+            print("duplicate zone/trial row across sessions: {}".format(rendered), file=sys.stderr)
+            skipped += len(duplicate)
+            return 2
         badge_rows.update(badge)
         gateway_rows.update(gateway)
         skipped += bad_badge + bad_gateway

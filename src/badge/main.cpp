@@ -37,6 +37,7 @@ bool headerValid = false;
 uint8_t logCount = 0, logHead = 0;
 uint8_t modeTest = 0, bootModeTest = 0, zone = 1;
 uint32_t clockSetAt = 0, clockSetSeconds = 0;
+bool clockIsSet = false;
 enum RunState { IDLE, WAIT_ACK, TEST_GAP, BLOCK_DONE, CAL_GAP, WALK_GAP };
 RunState state = IDLE;
 enum TrialOutput { STUDY_OUTPUT, CAL_OUTPUT, WALK_OUTPUT };
@@ -363,6 +364,7 @@ void ledZoneCount(uint8_t n) {
   setLed(false);
 }
 // Persist a real-zone send count, then transmit one alert.
+void finishTrial(bool got, uint32_t t1);
 void beginTrial(uint8_t trialZone, bool includePress) {
   if (state == WAIT_ACK) {
     return;
@@ -406,12 +408,16 @@ void beginTrial(uint8_t trialZone, bool includePress) {
 #endif
   LoRa.beginPacket();
   LoRa.print(packet);
+  const bool txResult = radioEndPacketWithDeadline();
 #ifdef BADGE_DEBUG
-  int txResult = LoRa.endPacket();
   traceQueue(TRACE_TX_END, activeSeq, txResult ? 1 : 0, z);
-#else
-  LoRa.endPacket();
 #endif
+  if (!txResult) {
+    Serial.println(F("# TX timeout; reinitializing radio"));
+    if (!radioBegin()) {
+      Serial.println(F("# radio reinit failed"));
+    }
+  }
   pressToTx = (uint32_t)(t0Micros - firstEdgeMicros) / MICROSECONDS_PER_TENTH_MILLISECOND;
   ackDeadline = t0 + ACK_TIMEOUT_MS;
   received = false;
@@ -421,6 +427,10 @@ void beginTrial(uint8_t trialZone, bool includePress) {
     pressEdgePending = true;
   }
   scheduledStart = t0;
+  if (!txResult) {
+    finishTrial(false, millis());
+    state = IDLE;
+  }
 }
 // Finalize timing and counters, print the result, then append its backup.
 void finishTrial(bool got, uint32_t t1) {
@@ -637,9 +647,14 @@ void reportStatus() {
   Serial.print(F(" battery_v="));
   printVolts(batteryMv());
   char tm[TIME_TEXT_BYTES];
-  Protocol::formatTime(tm, clockSeconds());
   Serial.print(F(" time="));
-  Serial.print(tm);
+  if (clockIsSet) {
+    Protocol::formatTime(tm, clockSeconds());
+    Serial.print(tm);
+  } else {
+    Serial.print(F("not-set"));
+    Serial.print(F(" # clock not set; issue SETTIME hh:mm:ss"));
+  }
   Serial.print(F(" free_ram="));
   Serial.println(freeRam());
 }
@@ -695,6 +710,7 @@ void handleCommand(char *line) {
         clockSetSeconds = (uint32_t)h * SECONDS_PER_HOUR +
                           (uint32_t)m * SECONDS_PER_MINUTE + s;
         clockSetAt = millis();
+        clockIsSet = true;
       } else {
         Serial.println(F("# invalid SETTIME"));
       }
@@ -963,7 +979,9 @@ void setup() {
   buttonRawLast = held;
   buttonStable = held;
   loadStore();
+  clockIsSet = false;
   Serial.println(F("# Antenna must be attached before power-up"));
+  Serial.println(F("# clock not set; issue SETTIME hh:mm:ss"));
   printHeader();
   if (!radioBegin()) {
 #ifdef BADGE_DEBUG
