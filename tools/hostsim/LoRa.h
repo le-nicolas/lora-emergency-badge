@@ -8,15 +8,20 @@
 #include <vector>
 
 static const int PA_OUTPUT_PA_BOOST_PIN = 1;
+void hostsimAdvanceMs(uint32_t duration);
 
 class HostLoRa {
  public:
   std::vector<std::string> txPackets;
   std::deque<std::string> rxPackets;
+  uint16_t beginCount = 0;
+  uint16_t asyncEndCount = 0;
+  bool txStuck = false;
+  bool beginResult = true;
 
   void setPins(int, int, int) {}
   void setSPIFrequency(uint32_t) {}
-  bool begin(uint32_t) { return true; }
+  bool begin(uint32_t) { ++beginCount; return beginResult; }
   void setTxPower(uint8_t, int) {}
   void setSpreadingFactor(uint8_t) {}
   void setSignalBandwidth(uint32_t) {}
@@ -33,10 +38,24 @@ class HostLoRa {
     }
     return value ? std::string(value).size() : 0;
   }
-  int endPacket() {
+  int endPacket() { return endPacket(false); }
+  int endPacket(bool async) {
+    if (async) ++asyncEndCount;
     txPackets.push_back(currentTx_);
     return 1;
   }
+  uint8_t readRegister(uint8_t address) {
+    if (address == 0x12) {
+      if (txStuck) {
+        hostsimAdvanceMs(1);
+        return 0;
+      }
+      return 0x08;
+    }
+    return 0;
+  }
+  void writeRegister(uint8_t, uint8_t) {}
+  void idle() {}
   int parsePacket() {
     if (rxPackets.empty()) {
       rxActive_ = false;
@@ -68,6 +87,10 @@ class HostLoRa {
     currentTx_.clear();
     rxPosition_ = 0;
     rxActive_ = false;
+    beginCount = 0;
+    asyncEndCount = 0;
+    txStuck = false;
+    beginResult = true;
   }
 
  private:

@@ -53,6 +53,7 @@ void injectRadio(const std::string &packet) { LoRa.rxPackets.push_back(packet); 
 
 uint32_t millis() { return clockMicros / 1000UL; }
 uint32_t micros() { return clockMicros; }
+void hostsimAdvanceMs(uint32_t duration) { clockMicros += duration * 1000UL; }
 void delay(uint32_t duration) { clockMicros += duration * 1000UL; }
 int digitalRead(uint8_t pin) { return pins[pin]; }
 void digitalWrite(uint8_t pin, uint8_t value) { pins[pin] = value; }

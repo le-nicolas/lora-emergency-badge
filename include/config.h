@@ -118,6 +118,7 @@ static const uint8_t BACKUP_FLAG_RECEIVED = 1U;
 static const uint8_t BACKUP_FLAG_ON_TIME = 2U;
 static const uint16_t EEPROM_LOG_ADDR = EEPROM_HEADER_BYTES;
 static const uint8_t SERIAL_LINE_BYTES = 32;
+static const uint8_t SERIAL_BYTES_PER_LOOP = 8;
 static const uint8_t PACKET_ALERT_BYTES = 17;
 static const uint8_t PACKET_ACK_BYTES = 8;
 static const uint8_t PACKET_BUFFER_BYTES = 24;

@@ -507,8 +507,30 @@ bool bug9PendingAckSerialGatingAndBoundedInput() {
   hostsim::queueSerial(flood);
   acknowledgeActive();
   const bool bounded = Serial.inputPosition <= 8 && state == IDLE;
-  return require(bounded,
-                 "radio polling completes ACK while serial input is processed in bounded chunks");
+  bootBadge(true);
+  startTestBlock();
+  if (state != WAIT_ACK || !testBlockActive) {
+    return require(false, "TEST block starts before ZONE lock test");
+  }
+  acknowledgeActive();
+  if (state != TEST_GAP) {
+    return require(false, "first TEST ACK schedules the next trial");
+  }
+  serialCommand("ZONE 2");
+  const bool zoneLocked = zone == FIRST_REAL_ZONE && testBlockActive;
+  return require(bounded && zoneLocked,
+                 "bounded serial polling protects ACK and ZONE stays locked through TEST block");
+}
+
+bool bug10BadgeTxDeadlineReinitializesRadio() {
+  bootManual();
+  const uint16_t beginsBefore = LoRa.beginCount;
+  LoRa.txStuck = true;
+  shortButtonPress();
+  const bool reported = Serial.output.find("# TX timeout") != std::string::npos;
+  const bool reinitialized = LoRa.beginCount > beginsBefore;
+  return require(reported && reinitialized && LoRa.asyncEndCount > 0 && state == IDLE,
+                 "stuck badge TX reaches deadline, reports failure, and reinitializes radio");
 }
 
 }
@@ -544,6 +566,9 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[1], "bug9") == 0) {
     return bug9PendingAckSerialGatingAndBoundedInput() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug10") == 0) {
+    return bug10BadgeTxDeadlineReinitializesRadio() ? 0 : 1;
   }
   std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
   return 2;

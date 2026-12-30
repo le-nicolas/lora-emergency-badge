@@ -650,6 +650,10 @@ void handleCommand(char *line) {
   if (!cmd) {
     return;
   }
+  if (state == WAIT_ACK && !commandIs(cmd, PSTR("STOP"))) {
+    Serial.println(F("# busy: ACK pending; only STOP accepted"));
+    return;
+  }
   if (commandIs(cmd, PSTR("STATUS"))) {
     reportStatus();
   } else if (commandIs(cmd, PSTR("BATT"))) {
@@ -657,7 +661,9 @@ void handleCommand(char *line) {
   } else if (commandIs(cmd, PSTR("ZONE"))) {
     char *a = nextToken(&cursor);
     uint16_t n;
-    if (parseUint(a, n) && n >= FIRST_REAL_ZONE && n <= LAST_REAL_ZONE) {
+    if (testBlockActive || state == TEST_GAP) {
+      Serial.println(F("# ZONE locked during TEST block"));
+    } else if (parseUint(a, n) && n >= FIRST_REAL_ZONE && n <= LAST_REAL_ZONE) {
       zone = n;
       store.zone = zone;
       saveHeader();
@@ -773,7 +779,9 @@ void handleCommand(char *line) {
 }
 // Read complete serial command lines without dynamic allocation.
 void serviceSerial() {
-  while (Serial.available()) {
+  uint8_t budget = SERIAL_BYTES_PER_LOOP;
+  while (Serial.available() && budget > 0) {
+    budget--;
     char c = (char)Serial.read();
     if (c == '\r') {
       continue;
