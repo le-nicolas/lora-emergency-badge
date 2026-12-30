@@ -1,0 +1,25 @@
+#include <cstdio>
+#include <cstring>
+
+#include "../tools/hostsim/HostSim.h"
+#include "../src/gateway/main.cpp"
+
+int main() {
+  hostsim::reset();
+  setup();
+  char alert[PACKET_ALERT_BYTES + TEXT_TERMINATOR_BYTES];
+  char expected[PACKET_ACK_BYTES + TEXT_TERMINATOR_BYTES];
+  Protocol::buildAlert(alert, sizeof alert, FIRST_REAL_ZONE, DEVICE_ID, 1);
+  Protocol::buildAck(expected, sizeof expected, 1);
+  hostsim::injectRadio(alert);
+  loop();
+  const bool nonempty = !LoRa.txPackets.empty() && !LoRa.txPackets.back().empty();
+  const bool correct = nonempty && LoRa.txPackets.back() == expected;
+  if (!correct) {
+    std::printf("FAIL: gateway ACK must contain canonical sequence; got '%s'\n",
+                LoRa.txPackets.empty() ? "<none>" : LoRa.txPackets.back().c_str());
+    return 1;
+  }
+  std::printf("PASS: gateway sent %s\n", LoRa.txPackets.back().c_str());
+  return 0;
+}
