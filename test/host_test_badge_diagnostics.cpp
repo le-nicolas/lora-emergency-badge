@@ -418,6 +418,69 @@ bool bug6ReceivedCounterLimit() {
                  "boot clamps a previously stored received counter above MAX_TRIALS") && okay;
 }
 
+bool bug7PendingAckGlitchClearsSuppression() {
+  bootManual();
+  shortButtonPress();
+  if (state != WAIT_ACK) {
+    return require(false, "first press starts trial before ACK-glitch test");
+  }
+  hostsim::setButtonPressed(true);
+  loop();
+  hostsim::advanceMs(DEBOUNCE_MS - 1);
+  hostsim::setButtonPressed(false);
+  loop();
+  hostsim::advanceMs(DEBOUNCE_MS);
+  loop();
+  const bool clearedBeforeAck = !pressSuppressed && !pressTimingActive && firstEdgeMicros == 0;
+  acknowledgeActive();
+  const bool acceptedNext = state == IDLE;
+  shortButtonPress();
+  return require(clearedBeforeAck && acceptedNext && state == WAIT_ACK && activeSeq == 2,
+                 "sub-debounce press during ACK leaves no suppression and next real press sends");
+}
+
+bool bug8HeaderPowerCutEveryByte() {
+  bool okay = true;
+  for (uint16_t cut = 1; cut <= sizeof(StoreHeader) + 1; cut++) {
+    bootManual();
+    store.sent[FIRST_REAL_ZONE] = 11;
+    store.received[FIRST_REAL_ZONE] = 7;
+    store.head = 1;
+    store.count = 1;
+    logHead = 1;
+    logCount = 1;
+    EEPROM.update(EEPROM_LOG_ADDR, 0x3C);
+    saveHeader();
+
+    store.sent[FIRST_REAL_ZONE] = 12;
+    store.received[FIRST_REAL_ZONE] = 8;
+    EEPROM.failAfterWrites(cut);
+    bool interrupted = false;
+    try {
+      saveHeader();
+    } catch (...) {
+      interrupted = true;
+    }
+    EEPROM.clearFailure();
+    loadStore();
+    const bool intact = ((store.sent[FIRST_REAL_ZONE] == 11 &&
+                          store.received[FIRST_REAL_ZONE] == 7) ||
+                         (store.sent[FIRST_REAL_ZONE] == 12 &&
+                          store.received[FIRST_REAL_ZONE] == 8)) &&
+                        store.count == 1 && logCount == 1 &&
+                        EEPROM.read(EEPROM_LOG_ADDR) == 0x3C;
+    if (!interrupted || !intact) {
+      std::printf("CUT %u interrupted=%u sent=%u recv=%u count=%u\n",
+                  static_cast<unsigned>(cut), interrupted ? 1 : 0,
+                  static_cast<unsigned>(store.sent[FIRST_REAL_ZONE]),
+                  static_cast<unsigned>(store.received[FIRST_REAL_ZONE]),
+                  static_cast<unsigned>(store.count));
+      okay = false;
+    }
+  }
+  return require(okay, "power cut after each header byte preserves a complete valid header");
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -442,6 +505,12 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[1], "bug6") == 0) {
     return bug6ReceivedCounterLimit() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug7") == 0) {
+    return bug7PendingAckGlitchClearsSuppression() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug8") == 0) {
+    return bug8HeaderPowerCutEveryByte() ? 0 : 1;
   }
   std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
   return 2;

@@ -10,7 +10,9 @@
 #include <string.h>
 
 struct __attribute__((packed)) StoreHeader {
-  uint8_t magic, version, zone, sent[ZONE_COUNT], received[ZONE_COUNT], head, count, checksum;
+  uint8_t magic, version;
+  uint16_t sequence;
+  uint8_t zone, sent[ZONE_COUNT], received[ZONE_COUNT], head, count, checksum;
 };
 struct __attribute__((packed)) BackupRecord {
   uint8_t zone, trial, timeOfDay[TIME_OF_DAY_BYTES];
@@ -20,12 +22,18 @@ struct __attribute__((packed)) BackupRecord {
   int8_t snrQuarterDb;
   uint8_t reserved;
 };
-static_assert(sizeof(StoreHeader) <= EEPROM_HEADER_BYTES, "EEPROM header exceeds budget");
+static_assert(sizeof(StoreHeader) == EEPROM_HEADER_COPY_BYTES,
+              "EEPROM header copy size must match its allocation");
+static_assert(EEPROM_HEADER_COPY_BYTES * EEPROM_HEADER_COPIES == EEPROM_HEADER_BYTES,
+              "EEPROM header copy layout mismatch");
 static_assert(sizeof(BackupRecord) == EEPROM_RECORD_BYTES,
               "EEPROM record size must match its budget");
 static_assert(EEPROM_LOG_ADDR + EEPROM_LOG_RECORDS * EEPROM_RECORD_BYTES <= EEPROM_TOTAL_BYTES,
               "EEPROM data exceeds Nano EEPROM");
 StoreHeader store;
+uint8_t activeHeaderCopy = 255;
+uint16_t headerSequence = 0;
+bool headerValid = false;
 uint8_t logCount = 0, logHead = 0;
 uint8_t modeTest = 0, bootModeTest = 0, zone = 1;
 uint32_t clockSetAt = 0, clockSetSeconds = 0;
@@ -59,34 +67,65 @@ uint8_t errorBlinks = 0, zoneBlinks = 0;
 uint32_t blinkAt = 0;
 bool ledPhase = false;
 
-// Calculate the EEPROM header XOR checksum.
-uint8_t checksum() {
+// Calculate the EEPROM header XOR checksum, excluding the final checksum byte.
+uint8_t checksum(const StoreHeader &header) {
   uint8_t c = 0;
-  const uint8_t *p = (const uint8_t *)&store;
+  const uint8_t *p = (const uint8_t *)&header;
   for (uint8_t i = 0; i < sizeof(StoreHeader) - 1; i++) {
     c ^= p[i];
   }
   return c;
 }
-// Persist the current counters and log metadata with EEPROM.update.
+bool validHeader(const StoreHeader &header) {
+  return header.magic == EEPROM_MAGIC_VALUE && header.version == EEPROM_FORMAT_VERSION &&
+         header.checksum == checksum(header);
+}
+// Write the inactive/older copy and commit its magic byte last.
 void saveHeader() {
   store.magic = EEPROM_MAGIC_VALUE;
   store.version = EEPROM_FORMAT_VERSION;
-  store.checksum = checksum();
-  for (uint8_t i = 0; i < sizeof(StoreHeader); i++) {
-    EEPROM.update(EEPROM_MAGIC_ADDR + i, ((uint8_t *)&store)[i]);
+  store.sequence = headerSequence + 1;
+  store.checksum = checksum(store);
+  const uint8_t target = headerValid ? (uint8_t)(activeHeaderCopy ^ 1U) : 0;
+  const uint16_t base = (uint16_t)target * EEPROM_HEADER_COPY_BYTES;
+  const uint8_t *bytes = (const uint8_t *)&store;
+  EEPROM.update(base + EEPROM_MAGIC_ADDR, 0);
+  for (uint8_t i = 1; i < sizeof(StoreHeader); i++) {
+    EEPROM.update(base + i, bytes[i]);
   }
+  EEPROM.update(base + EEPROM_MAGIC_ADDR, store.magic);
+  activeHeaderCopy = target;
+  headerSequence = store.sequence;
+  headerValid = true;
 #ifdef BADGE_DEBUG
   traceQueue(TRACE_EEPROM, traceTrialOverride ? traceTrialOverride : activeSeq, 0, activeZone);
 #endif
 }
-// Load a valid EEPROM header or initialize a clean store.
+// Select the newest valid EEPROM header copy or initialize an empty store.
 void loadStore() {
-  for (uint8_t i = 0; i < sizeof(StoreHeader); i++) {
-    ((uint8_t *)&store)[i] = EEPROM.read(EEPROM_MAGIC_ADDR + i);
+  StoreHeader copies[EEPROM_HEADER_COPIES];
+  for (uint8_t copy = 0; copy < EEPROM_HEADER_COPIES; copy++) {
+    uint8_t *bytes = (uint8_t *)&copies[copy];
+    const uint16_t base = (uint16_t)copy * EEPROM_HEADER_COPY_BYTES;
+    for (uint8_t i = 0; i < sizeof(StoreHeader); i++) {
+      bytes[i] = EEPROM.read(base + i);
+    }
   }
-  if (store.magic != EEPROM_MAGIC_VALUE || store.version != EEPROM_FORMAT_VERSION ||
-      store.checksum != checksum()) {
+  const bool valid0 = validHeader(copies[0]);
+  const bool valid1 = validHeader(copies[1]);
+  activeHeaderCopy = 255;
+  headerSequence = 0;
+  headerValid = false;
+  if (valid0 || valid1) {
+    uint8_t selected = valid0 ? 0 : 1;
+    if (valid0 && valid1 && (int16_t)(copies[0].sequence - copies[1].sequence) <= 0) {
+      selected = 1;
+    }
+    store = copies[selected];
+    activeHeaderCopy = selected;
+    headerSequence = store.sequence;
+    headerValid = true;
+  } else {
     memset(&store, 0, sizeof store);
     store.magic = EEPROM_MAGIC_VALUE;
     store.version = EEPROM_FORMAT_VERSION;
@@ -777,6 +816,7 @@ void serviceButton() {
       (uint32_t)(now - rawEdgeAt) >= DEBOUNCE_MS && pressTimingActive) {
     pressTimingActive = false;
     firstEdgeMicros = 0;
+    pressSuppressed = false;
   }
   if (raw != buttonStable && (uint32_t)(now - rawEdgeAt) >= DEBOUNCE_MS) {
     buttonStable = raw;
