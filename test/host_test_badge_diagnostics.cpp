@@ -547,8 +547,12 @@ bool bug11ClockWarningDoesNotBlockManualStart() {
   loop();
   loop();
   const bool setAccepted = clockSetSeconds == 12UL * 3600UL + 34UL * 60UL + 56UL;
-  return require(warned && pressStarted && setAccepted,
-                 "boot warns when clock is unset, manual press still starts, SETTIME sets clock");
+  Serial.output.clear();
+  serialCommand("STATUS");
+  const bool warningCleared = Serial.output.find("# clock not set") == std::string::npos &&
+                              Serial.output.find("time=12:34:56") != std::string::npos;
+  return require(warned && pressStarted && setAccepted && warningCleared,
+                 "boot warns, manual press starts, SETTIME clears warning and sets STATUS time");
 }
 
 bool bug12AckSequenceLatencyAndChecksumAreEnforced() {
