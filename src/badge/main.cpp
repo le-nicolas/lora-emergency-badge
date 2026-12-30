@@ -51,6 +51,7 @@ uint8_t activeZone = 1;
 int16_t lastRssi = 0;
 int8_t lastSnrQuarter = 0;
 bool received = false, onTime = false;
+bool txReinitFailed = false;
 uint8_t blockDone = 0, calRemaining = 0;
 uint32_t intervalMs = TEST_INTERVAL_MS;
 bool calMode = false, walkMode = false, testBlockActive = false;
@@ -413,9 +414,9 @@ void beginTrial(uint8_t trialZone, bool includePress) {
   traceQueue(TRACE_TX_END, activeSeq, txResult ? 1 : 0, z);
 #endif
   if (!txResult) {
-    Serial.println(F("# TX timeout; reinitializing radio"));
+    txReinitFailed = false;
     if (!radioBegin()) {
-      Serial.println(F("# radio reinit failed"));
+      txReinitFailed = true;
     }
   }
   pressToTx = (uint32_t)(t0Micros - firstEdgeMicros) / MICROSECONDS_PER_TENTH_MILLISECOND;
@@ -430,6 +431,9 @@ void beginTrial(uint8_t trialZone, bool includePress) {
   if (!txResult) {
     finishTrial(false, millis());
     state = IDLE;
+    Serial.println(txReinitFailed ? F("# TX timeout; radio reinit failed")
+                                  : F("# TX timeout; radio reinitialized"));
+    txReinitFailed = false;
   }
 }
 // Finalize timing and counters, print the result, then append its backup.
@@ -632,6 +636,9 @@ void serviceRadio() {
 }
 // Print badge mode, counters, battery, clock, and free RAM estimate.
 void reportStatus() {
+  if (!clockIsSet) {
+    Serial.println(F("# clock not set; issue SETTIME hh:mm:ss"));
+  }
   Serial.print(F("# STATUS mode="));
   Serial.print(modeTest ? F("TEST") : F("MANUAL"));
   Serial.print(F(" zone="));
@@ -653,7 +660,6 @@ void reportStatus() {
     Serial.print(tm);
   } else {
     Serial.print(F("not-set"));
-    Serial.print(F(" # clock not set; issue SETTIME hh:mm:ss"));
   }
   Serial.print(F(" free_ram="));
   Serial.println(freeRam());

@@ -18,6 +18,7 @@ class HostLoRa {
   uint16_t asyncEndCount = 0;
   bool txStuck = false;
   bool beginResult = true;
+  void (*txDoneCallback)() = 0;
 
   void setPins(int, int, int) {}
   void setSPIFrequency(uint32_t) {}
@@ -42,8 +43,10 @@ class HostLoRa {
   int endPacket(bool async) {
     if (async) ++asyncEndCount;
     txPackets.push_back(currentTx_);
+    if (async && !txStuck && txDoneCallback) txDoneCallback();
     return 1;
   }
+  void onTxDone(void (*callback)()) { txDoneCallback = callback; }
   uint8_t readRegister(uint8_t address) {
     if (address == 0x12) {
       if (txStuck) {
@@ -91,6 +94,7 @@ class HostLoRa {
     asyncEndCount = 0;
     txStuck = false;
     beginResult = true;
+    txDoneCallback = 0;
   }
 
  private:

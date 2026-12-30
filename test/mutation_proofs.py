@@ -87,7 +87,14 @@ def main():
         'LoRa.print("");',
         "test/host_test_gateway.cpp",
     )
-    print("PASS: all four behavior mutants were caught in temporary copies")
+    run_mutant(
+        "unbounded gateway serial polling",
+        gateway,
+        "  uint8_t budget = SERIAL_BYTES_PER_LOOP;\n  while (Serial.available() && budget > 0) {\n    --budget;",
+        "  while (Serial.available()) {",
+        "test/host_test_gateway.cpp",
+    )
+    print("PASS: all five behavior mutants were caught in temporary copies")
 
 
 if __name__ == "__main__":

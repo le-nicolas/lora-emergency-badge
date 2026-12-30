@@ -11,10 +11,11 @@ int main() {
   char expected[PACKET_ACK_BYTES + TEXT_TERMINATOR_BYTES];
   Protocol::buildAlert(alert, sizeof alert, FIRST_REAL_ZONE, DEVICE_ID, 1);
   Protocol::buildAck(expected, sizeof expected, 1);
+  hostsim::queueSerial(std::string(100, 'x'));
   hostsim::injectRadio(alert);
   loop();
   const bool nonempty = !LoRa.txPackets.empty() && !LoRa.txPackets.back().empty();
-  const bool correct = nonempty && LoRa.txPackets.back() == expected;
+  const bool correct = nonempty && LoRa.txPackets.back() == expected && Serial.inputPosition <= 8;
   if (!correct) {
     std::printf("FAIL: gateway ACK must contain canonical sequence; got '%s'\n",
                 LoRa.txPackets.empty() ? "<none>" : LoRa.txPackets.back().c_str());

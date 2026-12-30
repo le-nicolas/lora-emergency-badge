@@ -133,7 +133,9 @@ void setup() {
 }
 // Process the gateway's fixed-buffer serial commands.
 void serviceCommand() {
-  while (Serial.available()) {
+  uint8_t budget = SERIAL_BYTES_PER_LOOP;
+  while (Serial.available() && budget > 0) {
+    --budget;
     char c = (char)Serial.read();
     if (c == '\r') {
       continue;

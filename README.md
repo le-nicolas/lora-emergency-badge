@@ -13,7 +13,9 @@ This project contains firmware for one Arduino Nano badge and one Nano gateway u
 - `test/host_test_protocol.cpp`: plain C++ protocol and formatting assertions.
 - `test/host_test_badge_diagnostics.cpp`: host diagnostics that include and call the real badge source.
 - `test/run_host_test.ps1`: compile and run the host protocol tests from the project folder.
-- `test/run_badge_diagnostics.ps1`: compile the actual badge source against controllable host stubs and run four behavior-diagnostic groups.
+- `test/run_badge_diagnostics.ps1`: compile the actual badge source against controllable host stubs and run twelve behavior-diagnostic groups.
+- `test/run_gateway_diagnostics.ps1`: exercise gateway ACK contents and bounded serial polling.
+- `test/mutation_proofs.py`: break five behaviors in temporary source copies and prove the host tests catch them.
 - `docs/ENGINEERING_DESIGN_GUIDE.md`: from-scratch architecture, packet, timing, state, storage, and verification walkthrough with a system diagram.
 
 PlatformIO uses `sandeepmistry/LoRa` 0.8.0 and `marcoschwartz/LiquidCrystal_I2C` 1.1.4. The registry names resolved successfully during the build.
@@ -89,7 +91,7 @@ Use `badge` and `gateway` for Nano boards with the new bootloader. If upload syn
 
 ## Radio and packet behavior
 
-Both units share the same setup: 433 MHz, 15 dBm PA_BOOST, SF7, 125 kHz bandwidth, coding rate 4/5, CRC enabled, sync word `0x5A`, and 1 MHz SPI. A radio initialization failure prints a `#`-prefixed message and halts; the gateway also shows the failure on its LCD and the badge blinks its LED.
+Both units share the same setup: 433 MHz, 15 dBm PA_BOOST, SF7, 125 kHz bandwidth, coding rate 4/5, CRC enabled, sync word `0x5A`, and 1 MHz SPI. A radio initialization failure prints a `#`-prefixed message and halts; the gateway also shows the failure on its LCD and the badge blinks its LED. Both units poll asynchronous TX completion for at most 250 ms. On expiry they report `# TX timeout`, reinitialize the radio, and do not retry the packet. The badge records a failed trial; the gateway continues processing the received alert after the failed ACK attempt.
 
 The installed LoRa 0.8.0 `LoRa.cpp` was inspected. `parsePacket()` puts the radio into single-receive mode when it is not already receiving. A successfully received packet puts it in standby, and the next `parsePacket()` poll starts single receive again. Therefore neither the gateway nor badge calls `LoRa.receive()`.
 
@@ -97,7 +99,7 @@ Alerts are exactly `TEST|Z#|ID##|#seq` (17 bytes); ACKs are exactly `ACK|#seq` (
 
 ## Badge use and commands
 
-At boot, hold the button through the 50 ms settling interval to select TEST mode; otherwise MANUAL is selected. The LED flashes once for MANUAL and twice for TEST. In MANUAL, each debounced press (stable LOW after 30 ms) sends one alert; further edges are ignored until the release is debounced. Holding the button does not change the zone in MANUAL; use `ZONE n` to select it. In TEST, a short press starts a block of 25 alerts, with trial starts scheduled 30 seconds apart; a short press between ACK waits aborts the block. A long press in TEST advances the zone 1 → 2 → 3 → 1. Button presses during an ACK wait are ignored. `START` and `STOP` control a TEST block over serial.
+At boot, hold the button through the 50 ms settling interval to select TEST mode; otherwise MANUAL is selected. The LED flashes once for MANUAL and twice for TEST. The software clock is unset after every reboot; the badge prints `# clock not set; issue SETTIME hh:mm:ss` and STATUS reports `time=not-set` until a valid `SETTIME`. This warning does not prevent button-started trials. In MANUAL, each debounced press (stable LOW after 30 ms) sends one alert; further edges are ignored until the release is debounced. Holding the button does not change the zone in MANUAL; use `ZONE n` to select it. In TEST, a short press starts a block of 25 alerts, with trial starts scheduled 30 seconds apart; a short press between ACK waits aborts the block. A long press in TEST advances the zone 1 → 2 → 3 → 1. Button presses during an ACK wait are ignored. While the badge waits for an ACK, only `STOP` is accepted. Serial polling consumes at most eight bytes per loop so radio polling can continue.
 
 At 57600 baud, send one uppercase command per line:
 
@@ -107,7 +109,7 @@ At 57600 baud, send one uppercase command per line:
 | `BATT` | Read supply with the internal 1.1 V bandgap method, read A0, and report battery volts; warn below 3.50 V |
 | `ZONE n` | Select zone 1–3 |
 | `SETCOUNT z sent recv` | Set real-zone counters |
-| `SETTIME hh:mm:ss` | Set software clock; clock starts at 00:00:00 after power-up |
+| `SETTIME hh:mm:ss` | Set the RAM-only software clock; it is unset after every reboot |
 | `START` / `STOP` | Start / abort TEST operation |
 | `DUMP` | Print the CSV header and backup rows oldest first |
 | `CLEAR YES` | Clear the EEPROM backup log; `YES` is required |
@@ -125,16 +127,16 @@ When WALK uses zone-0 sequence 250, it stops and clears its active flag. A later
 2. Before collecting study data, reset the three real-zone counters with `SETCOUNT 1 0 0`, `SETCOUNT 2 0 0`, and `SETCOUNT 3 0 0`.
 3. Run each zone block by hand in the planned order: select the zone with `ZONE 3`, `ZONE 2`, or `ZONE 1`, then send `START` for that block. Each block contains 25 trials scheduled 30 seconds apart. Wait for the block to finish before selecting the next zone.
 4. Open the serial monitor first, then set the badge clock with `SETTIME hh:mm:ss`.
-5. Do not power-cycle the badge during a block. The block position and schedule are held in RAM and a reboot starts a fresh idle session.
+5. Do not power-cycle the badge during a block. The block position and schedule are held in RAM and a reboot starts a fresh idle session. After an interruption, issue `STATUS` and use each zone's persisted `sent` count as the next trial number. If at least 25 trials remain for that zone, start a new 25-trial block. If fewer than 25 remain, boot in MANUAL mode and make one press per remaining trial, checking `STATUS` between presses; never start a full block with fewer than 25 slots left. Stop that zone at 250.
 6. `PressToTx_ms` starts at the first raw button edge and ends immediately before `LoRa.beginPacket()`. A MANUAL press sends after the 30 ms debounce, so the value includes debounce and the EEPROM write that saves the sent counter, with no wait for button release.
 
 ## Data and measurement notes
 
 The data format is a **USB serial CSV log, plus an EEPROM backup of the last 80 rows**. The badge emits the header `Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms`. Every diagnostic line starts with `#`; CSV header and data rows are unprefixed. Latency is formatted from integer milliseconds to three decimal seconds. SNR is formatted from quarter-dB steps to two decimals. Missing values are `-`.
 
-Each EEPROM record is 12 bytes: zone (1), trial (1), time-of-day seconds (3), latency milliseconds (2; `0xFFFF` means missing), received/on-time flags (1), RSSI dBm (signed 16-bit, 2), SNR quarter-dB (signed 8-bit, 1), and one reserved byte. The 14-byte packed header stores magic/version, current zone, four sent and received counters, log head/count, and XOR checksum; the 16-byte header allocation plus 80 records uses 976 of 1024 EEPROM bytes. Record append occurs after its live CSV row is written.
+Each EEPROM record is 12 bytes: zone (1), trial (1), time-of-day seconds (3), latency milliseconds (2; `0xFFFF` means missing), received/on-time flags (1), RSSI dBm (signed 16-bit, 2), SNR quarter-dB (signed 8-bit, 1), and one reserved byte. EEPROM format version 2 keeps two 16-byte header copies at addresses 0–15 and 16–31. Each contains magic, version, a 16-bit sequence, current zone, four sent and received counters, log head/count, and XOR checksum. A save invalidates the older copy's magic, writes its body, then writes magic last; startup chooses the newest valid copy. The 80-record ring occupies addresses 32–991, leaving 32 bytes unused. Header saves survive a reset after any individual header write; a reset during a record write can still leave that record torn. Record append occurs after its live CSV row is written.
 
-The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. For a valid alert, it transmits the ACK before the alert-specific LCD update, buzzer activation, and CSV row. The loop services any due LCD page and serial commands before calling `parsePacket()`. After a valid alert, LCD page 1 immediately shows `Alert Received!` and the alert identity; page 2 shows `RSSI: ... dBm` and `SNR: ... dB`. The pages alternate every `LCD_PAGE_MS` (3000 ms) for `LCD_HOLD_MS` (12000 ms), then return to `Gateway Ready` / `Waiting Alert`. A new valid alert restarts page 1. `RxToDisplay_ms` measures only completion of the page 1 update, from the first `parsePacket()` return with a packet; it includes the ACK airtime.
+The gateway emits `GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms`. For a valid alert, it transmits the ACK before the alert-specific LCD update, buzzer activation, and CSV row. The loop services any due LCD page and at most eight serial bytes before calling `parsePacket()`. After a valid alert, LCD page 1 immediately shows `Alert Received!` and the alert identity; page 2 shows `RSSI: ... dBm` and `SNR: ... dB`. The pages alternate every `LCD_PAGE_MS` (3000 ms) for `LCD_HOLD_MS` (12000 ms), then return to `Gateway Ready` / `Waiting Alert`. A new valid alert restarts page 1. `RxToDisplay_ms` measures only completion of the page 1 update, from the first `parsePacket()` return with a packet; it includes the ACK airtime.
 
 On the badge, `PressToTx_ms` is the time from the first raw button edge of the press, before debounce, to immediately before `LoRa.beginPacket()`. Contact bounce during debounce does not replace that first edge. A released glitch that remains released through debounce clears the unused edge. The value is measured with `micros()` and printed to one decimal millisecond in MANUAL mode; TEST rows use `-`. MANUAL transmits at the debounced press, so the measurement includes debounce and the pre-transmit EEPROM save, not the user's hold time.
 
@@ -160,7 +162,7 @@ python tools/parse_serial_log.py press badge.txt gateway.txt -o out/press_displa
 python tools/parse_serial_log.py status badge.txt gateway.txt
 ```
 
-The `walk_manifest.csv` columns are `file,condition,step,distance_m`; each file is one step and `condition` is `Clear` or `Wall`. Timer and close modes use the last complete-looking `CAL` run by default; `--run N` selects a run by its order in the capture. The firmware does not print an explicit CAL run-end marker, so completeness can only be judged from the header and whether the parsed rows are well formed. Malformed rows are skipped and counted.
+The `walk_manifest.csv` columns are `file,condition,step,distance_m`; each file is one step and `condition` is `Clear` or `Wall`. Timer and close modes use the latest `CAL` run by default; `--run N` selects a run by its order in the capture. The firmware does not print an explicit CAL run-end marker, so the parser can check row structure but cannot prove that a well-formed run was complete. A malformed row in the latest run causes an error; the parser never silently falls back to an older run. Press mode rejects repeated zone/trial keys in separate capture files, since those indicate overlapping sessions.
 
 Paste each generated CSV's **data rows without its header row** into the matching workbook raw-data area:
 

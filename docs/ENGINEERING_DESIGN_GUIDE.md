@@ -163,16 +163,26 @@ a trial, whether the radio is waiting for an ACK, or whether a scheduled
 operation is active. Timing uses unsigned `millis()` deadline/difference
 patterns so timer rollover does not require blocking delays.
 
-The badge EEPROM has a small packed header with current zone, sent/received
-counters, ring metadata, and checksum. Real-zone sent count is saved before
-transmission; received count is saved after an accepted ACK. Finished
-real-zone rows are appended to an 80-record ring. New records overwrite the
-oldest after capacity. CAL and WALK use zone 0 and do not append those rows to
-the real-zone backup ring. The live serial capture is therefore the right
-place to retain a long study dataset.
+EEPROM format version 2 stores two 16-byte packed header copies at addresses
+0–15 and 16–31. Each has magic/version, a 16-bit sequence, current zone,
+sent/received counters, ring metadata, and XOR checksum. A save invalidates
+the older copy, writes bytes 1–15, then commits its magic byte last. Startup
+chooses the newest valid copy, so a reset after any header byte leaves the old
+or new header usable. The 80 12-byte records occupy addresses 32–991; 992–1023
+remain unused. Real-zone sent count is saved before transmission; received
+count is saved after an accepted ACK. Finished real-zone rows are appended to
+the ring, and new records overwrite the oldest after capacity. A reset during
+a record write can still tear that record. CAL and WALK use zone 0 and do not
+append those rows to the real-zone backup ring. The live serial capture is
+therefore the right place to retain a long study dataset.
 
-The clock set with `SETTIME` is in RAM. It starts from zero after power-up and
-must be set for each session if wall-clock-style times are wanted.
+The clock set with `SETTIME` is in RAM and unset after every reboot. The badge
+prints `# clock not set` and STATUS reports `time=not-set` until SETTIME; this
+does not prevent button-started trials. After a TEST interruption, use STATUS
+to read the persisted sent count for each zone. Restart a 25-trial block only
+when at least 25 slots remain. With fewer slots remaining, boot MANUAL and
+press once for each remaining trial, checking STATUS between presses; stop at
+250.
 
 ## 7. Observability and data flow
 
