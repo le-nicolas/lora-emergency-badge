@@ -481,6 +481,36 @@ bool bug8HeaderPowerCutEveryByte() {
   return require(okay, "power cut after each header byte preserves a complete valid header");
 }
 
+bool bug9PendingAckSerialGatingAndBoundedInput() {
+  bootManual();
+  shortButtonPress();
+  if (state != WAIT_ACK) {
+    return require(false, "manual trial starts before pending-ACK command test");
+  }
+  serialCommand("STATUS");
+  serialCommand("DUMP");
+  serialCommand("ZONE 2");
+  serialCommand("SETTIME 12:34:56");
+  serialCommand("SETCOUNT 1 17 19");
+  serialCommand("CLEAR YES");
+  const bool protectedState = state == WAIT_ACK && zone == FIRST_REAL_ZONE &&
+                              clockSetSeconds == 0 && store.sent[FIRST_REAL_ZONE] == 1 &&
+                              store.received[FIRST_REAL_ZONE] == 0 && store.count == 0;
+  acknowledgeActive();
+  if (!protectedState || state != IDLE) {
+    return require(false, "non-STOP commands do not alter a pending trial");
+  }
+
+  bootManual();
+  shortButtonPress();
+  std::string flood(100, 'x');
+  hostsim::queueSerial(flood);
+  acknowledgeActive();
+  const bool bounded = Serial.inputPosition <= 8 && state == IDLE;
+  return require(bounded,
+                 "radio polling completes ACK while serial input is processed in bounded chunks");
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -511,6 +541,9 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[1], "bug8") == 0) {
     return bug8HeaderPowerCutEveryByte() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug9") == 0) {
+    return bug9PendingAckSerialGatingAndBoundedInput() ? 0 : 1;
   }
   std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
   return 2;
