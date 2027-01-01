@@ -16,7 +16,7 @@ int main() {
   loop();
   const bool nonempty = !LoRa.txPackets.empty() && !LoRa.txPackets.back().empty();
   const bool correct = nonempty && LoRa.txPackets.back() == expected && Serial.inputPosition <= 8 &&
-                       lcd.rows[0] == "Alert Received!" && lcd.rows[1] == "ID:01" &&
+                       lcd.rows[0] == "Alert Received!" && lcd.rows[1] == "ID: 01" &&
                        Serial.output.find("Zone 1,1,01,-97,2.25,") != std::string::npos;
   if (!correct) {
     std::printf("FAIL: gateway ACK must contain canonical sequence; got '%s'\n",

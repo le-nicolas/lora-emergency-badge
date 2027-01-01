@@ -35,7 +35,7 @@ void showAlertPage() {
   lcd.setCursor(0, 0);
   lcd.print(F("Alert Received!"));
   lcd.setCursor(0, 1);
-  lcd.print(F("ID:"));
+  lcd.print(F("ID: "));
   if (lcdId < DECIMAL_BASE) {
     lcd.print('0');
   }
