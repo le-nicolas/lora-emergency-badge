@@ -311,6 +311,116 @@ def run_press(args):
     return summary(len(keys), skipped)
 
 
+def read_master_badge(path):
+    """Read study rows from a badge capture, rejecting duplicate zone/trial keys."""
+    rows = {}
+    duplicates = set()
+    skipped = 0
+    for line in read_lines(path):
+        if not line or line.startswith("#") or line == BADGE_HEADER:
+            continue
+        if not line.startswith("Zone "):
+            continue
+        fields = line.split(",")
+        key = zone_trial(fields, 0, 1)
+        if key is None or len(fields) != 9:
+            skipped += 1
+            continue
+        if key[0] == 0:
+            continue
+        if fields[4] not in ("0", "1") or fields[5] not in ("0", "1"):
+            skipped += 1
+            continue
+        if fields[3] != "-" and not re.fullmatch(r"[0-9]+\.[0-9]{3}", fields[3]):
+            skipped += 1
+            continue
+        if key in rows:
+            duplicates.add(key)
+        else:
+            rows[key] = fields[2:6]
+    return rows, duplicates, skipped
+
+
+def read_master_receiver(path):
+    """Read receiver rows keyed by zone/trial, retaining receiver-owned metrics."""
+    rows = {}
+    duplicates = set()
+    skipped = 0
+    for line in read_lines(path):
+        if not line or line.startswith("#") or line == GATEWAY_HEADER:
+            continue
+        if not re.match(r"[0-9]+,", line):
+            continue
+        fields = line.split(",")
+        key = zone_trial(fields, 1, 2) if len(fields) == 8 else None
+        if key is None or not numeric(fields[0]):
+            skipped += 1
+            continue
+        if key[0] == 0:
+            continue
+        if not numeric(fields[4], signed=True) or not re.fullmatch(
+            r"-?[0-9]+\.[0-9]{2}", fields[5]
+        ):
+            skipped += 1
+            continue
+        if key in rows:
+            duplicates.add(key)
+        else:
+            rows[key] = fields[4:6]
+    return rows, duplicates, skipped
+
+
+def run_master(args):
+    """Join badge study rows with receiver RSSI/SNR and retain unmatched keys."""
+    try:
+        badge_rows, badge_duplicates, bad_badge = read_master_badge(args.badge)
+        receiver_rows, receiver_duplicates, bad_receiver = read_master_receiver(args.receiver)
+    except OSError as error:
+        print("cannot read capture: {}".format(error), file=sys.stderr)
+        return 2
+
+    duplicates_found = False
+    for source, duplicates in (("badge", badge_duplicates), ("receiver", receiver_duplicates)):
+        for zone, trial in sorted(duplicates):
+            print(
+                "duplicate {} row: Zone {}, Trial {}".format(source, zone, trial),
+                file=sys.stderr,
+            )
+            duplicates_found = True
+    if duplicates_found:
+        print("master CSV not written because duplicate keys are ambiguous", file=sys.stderr)
+        return 2
+
+    badge_keys = set(badge_rows)
+    receiver_keys = set(receiver_rows)
+    for zone, trial in sorted(badge_keys - receiver_keys):
+        print("unmatched badge trial: Zone {}, Trial {}".format(zone, trial), file=sys.stderr)
+    for zone, trial in sorted(receiver_keys - badge_keys):
+        print("unmatched receiver trial: Zone {}, Trial {}".format(zone, trial), file=sys.stderr)
+
+    keys = sorted(badge_keys | receiver_keys)
+    stream, writer = csv_writer(args.output)
+    try:
+        writer.writerow(
+            ["Zone", "Trial", "TimeSent", "Latency_s", "Received", "OnTime", "RSSI_dBm", "SNR_dB"]
+        )
+        for key in keys:
+            badge = badge_rows.get(key)
+            receiver = receiver_rows.get(key)
+            if badge is None:
+                time_sent = latency = received = on_time = ""
+            else:
+                time_sent, latency, received, on_time = badge
+            if received == "0":
+                latency = rssi = snr = "-"
+            else:
+                rssi, snr = receiver if receiver is not None else ("-", "-")
+            writer.writerow([key[0], key[1], time_sent, latency, received, on_time, rssi, snr])
+    finally:
+        stream.close()
+    return summary(len(keys), bad_badge + bad_receiver)
+
+
 def run_status(args):
     """Print the last raw STATUS line found in each capture."""
     found = 0
@@ -347,6 +457,11 @@ def main(argv=None):
     press.add_argument("captures", nargs="+")
     press.add_argument("-o", "--output", required=True)
     press.set_defaults(function=run_press)
+    master = subparsers.add_parser("master")
+    master.add_argument("badge")
+    master.add_argument("receiver")
+    master.add_argument("-o", "--output", required=True)
+    master.set_defaults(function=run_master)
     status = subparsers.add_parser("status")
     status.add_argument("captures", nargs="+")
     status.set_defaults(function=run_status)
