@@ -159,10 +159,13 @@ python tools/parse_serial_log.py timer badge_cal.txt -o out/timer_check.csv
 python tools/parse_serial_log.py close badge_cal.txt -o out/close_range.csv
 python tools/parse_serial_log.py walk --manifest walk_manifest.csv -o out/walk_raw.csv
 python tools/parse_serial_log.py press badge.txt gateway.txt -o out/press_display.csv
+python tools/parse_serial_log.py master badge.txt gateway.txt -o out/master.csv
 python tools/parse_serial_log.py status badge.txt gateway.txt
 ```
 
 The `walk_manifest.csv` columns are `file,condition,step,distance_m`; each file is one step and `condition` is `Clear` or `Wall`. Timer and close modes use the latest `CAL` run by default; `--run N` selects a run by its order in the capture. The firmware does not print an explicit CAL run-end marker, so the parser can check row structure but cannot prove that a well-formed run was complete. A malformed row in the latest run causes an error; the parser never silently falls back to an older run. Press mode rejects repeated zone/trial keys in separate capture files, since those indicate overlapping sessions.
+
+Master mode takes the badge capture first and receiver capture second. It joins study rows by zone and trial, ignores calibration zone 0, and writes `Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB`. RSSI and SNR come from the receiver capture. If `Received` is 0, latency, RSSI and SNR are written as `-`. Unmatched badge or receiver rows are reported and retained in the output; duplicate zone/trial rows are reported and make the command fail because their pairing is ambiguous.
 
 Paste each generated CSV's **data rows without its header row** into the matching workbook raw-data area:
 
@@ -173,7 +176,7 @@ Paste each generated CSV's **data rows without its header row** into the matchin
 | `walk_raw.csv` | `Walk_Raw` A7 |
 | `press_display.csv` | `Press_Display` A7 |
 
-The parser uses only Python 3's standard library. It writes UTF-8 CSV without a BOM and reports skipped malformed rows and unmatched press trials to standard error. It parses saved text captures; it does not verify radio or hardware behavior.
+The parser uses only Python 3's standard library. It writes UTF-8 CSV without a BOM and reports skipped malformed rows and unmatched trials to standard error. It parses saved text captures; it does not verify radio or hardware behavior.
 
 ## Press-to-display bench procedure
 

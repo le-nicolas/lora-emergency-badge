@@ -160,6 +160,65 @@ class ParseSerialLogTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("duplicate", result.stderr.lower())
 
+    def test_master_joins_badge_and_receiver_and_uses_receiver_metrics(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            badge = Path(temporary) / "badge.txt"
+            receiver = Path(temporary) / "receiver.txt"
+            output = Path(temporary) / "master.csv"
+            badge.write_text(
+                "Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms\n"
+                "Zone 0,1,00:00:01,0.100,1,1,-80,8.00,10.0\n"
+                "Zone 1,1,00:00:02,0.120,1,1,-111,-8.00,12.3\n"
+                "Zone 1,2,00:00:03,-,0,0,-,-,13.0\n"
+                "Zone 1,3,00:00:04,0.150,1,1,-100,5.00,14.0\n",
+                encoding="utf-8",
+            )
+            receiver.write_text(
+                "GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms\n"
+                "2001,Zone 0,1,-90,1.00,0,48.0\n"
+                "2002,Zone 1,1,01,-93,2.25,0,48.2\n"
+                "2003,Zone 1,2,01,-88,4.00,0,49.2\n"
+                "2004,Zone 2,4,02,-91,-0.50,0,50.0\n",
+                encoding="utf-8",
+            )
+            result = self.invoke("master", badge, receiver, "-o", output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("unmatched badge trial: Zone 1, Trial 3", result.stderr)
+            self.assertIn("unmatched receiver trial: Zone 2, Trial 4", result.stderr)
+            with output.open(newline="", encoding="utf-8") as source:
+                rows = list(csv.reader(source))
+            self.assertEqual(
+                rows[0],
+                ["Zone", "Trial", "TimeSent", "Latency_s", "Received", "OnTime", "RSSI_dBm", "SNR_dB"],
+            )
+            self.assertEqual(rows[1], ["1", "1", "00:00:02", "0.120", "1", "1", "-93", "2.25"])
+            self.assertEqual(rows[2], ["1", "2", "00:00:03", "-", "0", "0", "-", "-"])
+            self.assertEqual(rows[3], ["1", "3", "00:00:04", "0.150", "1", "1", "-", "-"])
+            self.assertEqual(rows[4], ["2", "4", "", "", "", "", "-91", "-0.50"])
+
+    def test_master_rejects_duplicate_zone_trial_rows(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            badge = Path(temporary) / "badge.txt"
+            receiver = Path(temporary) / "receiver.txt"
+            badge.write_text(
+                "Zone,Trial,TimeSent,Latency_s,Received,OnTime,RSSI_dBm,SNR_dB,PressToTx_ms\n"
+                "Zone 1,1,00:00:01,0.100,1,1,-90,1.00,10.0\n"
+                "Zone 1,1,00:00:02,0.100,1,1,-91,1.00,11.0\n",
+                encoding="utf-8",
+            )
+            receiver.write_text(
+                "GwUptimeMs,Zone,Trial,ID,RSSI_dBm,SNR_dB,Duplicate,RxToDisplay_ms\n"
+                "2001,Zone 1,2,01,-90,1.00,0,48.0\n"
+                "2002,Zone 1,2,01,-91,1.25,0,49.0\n",
+                encoding="utf-8",
+            )
+            output = Path(temporary) / "out.csv"
+            result = self.invoke("master", badge, receiver, "-o", output)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("duplicate badge row: Zone 1, Trial 1", result.stderr)
+            self.assertIn("duplicate receiver row: Zone 1, Trial 2", result.stderr)
+            self.assertFalse(output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
