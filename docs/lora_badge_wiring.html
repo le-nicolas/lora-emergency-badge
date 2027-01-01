@@ -89,6 +89,12 @@ ul.cl{margin:6px 0 0;padding-left:18px}
 <li>Do not power the radio from the Nano’s 3V3 pin. Use the AMS1117 output.</li>
 <li>Measure 5 V and 3.3 V on the rails before inserting the radio.</li>
 <li>Run the bring-up sketches in order: I2C scan, LCD and buzzer, badge I/O, then the two radio sketches.</li>
+<li>Badge on USB: first unplug the MH-CD42 OUT-5V wire from the 5 V rail.</li>
+<li>Switch the badge off while charging.</li>
+<li>If the radio is not detected or is unreliable, unplug power and recheck the wiring. The firmware already uses 1 MHz SPI; the register-version bring-up sketch also tests 250 kHz.</li>
+<li>Compare the BATT reading with a multimeter.</li>
+<li>A bare magnetic buzzer needs a diode across it, striped end to 5 V. A 3-pin buzzer module connects differently, so check before wiring.</li>
+<li>Check every module’s printed labels against this guide, and have someone who knows electronics inspect the build.</li>
 </ul></div>
 </section>
 
@@ -101,6 +107,7 @@ ul.cl{margin:6px 0 0;padding-left:18px}
 </div>
 <ol class="log" id="log" reversed></ol>
 <p class="sm">Slowed down so you can follow it. A real round trip should take roughly 0.1 to 0.2 s, and the RSSI and SNR shown are example values.</p>
+<p class="sm">On the laptop: the receiver’s serial log holds RSSI and SNR. The badge’s log holds time sent and latency; get it with DUMP (last 80 trials), then match rows by zone and trial. Unplug the MH-CD42 OUT-5V wire before connecting the badge to USB.</p>
 </div>
 </section>
 </main>
@@ -112,18 +119,18 @@ const N=(v,x,y,w,h,t,p,tx,ty)=>({v,x,y,w,h,t,p,tx,ty});
 const W=(v,t,c,pts,a,b,j)=>({v,t,c,pts,a,b,j:j||[]});
 const coreNodes=(np,flag)=>[
 N('m',20,60,130,290,'Arduino Nano',[['5V',60,60,'t'],['',60,350,'b','g'],['D9',150,190,'r'],['D10',150,215,'r'],['D11',150,240,'r'],['D13',150,265,'r'],['D12',150,295,'r'],['D3',150,320,'r'],...np],60,215),
-N('m',15,5,150,22,flag,[['',20,27,'b']],90,20),
-N('m',510,25,80,30,'AMS1117',[['IN',510,40,'l'],['OUT',590,40,'r'],['',550,55,'b','g']],550,44),
+N('m',15,5,200,22,flag,[['',20,27,'b']],115,20),
+N('m',490,22,120,36,'AMS1117',[['VIN',490,40,'l'],['OUT',610,40,'r'],['',550,58,'b','g']],550,44),
 N('m',330,170,110,150,'Level shifter',[['HV',360,170,'t'],['LV',440,175,'r'],['HV1',330,190,'l'],['HV2',330,215,'l'],['HV3',330,240,'l'],['HV4',330,265,'l'],['LV1',440,190,'r'],['LV2',440,215,'r'],['LV3',440,240,'r'],['LV4',440,265,'r'],['',385,320,'b','g']],385,298),
 N('m',640,150,120,200,'Ra-02 SX1278',[['RST',640,190,'l'],['NSS',640,215,'l'],['MOSI',640,240,'l'],['SCK',640,265,'l'],['MISO',640,295,'l'],['DIO0',640,320,'l'],['3V3',680,150,'t'],['',700,350,'b','g'],['ANT',760,250,'r']],710,336),
-N('m',715,85,50,30,'100 µF',[['+',740,85,'t'],['',740,115,'b','g']],740,104),
-N('m',790,225,130,50,'Pigtail + 3 dBi antenna',[['',790,250,'l']],855,254)];
+N('m',715,85,50,36,'100 µF',[['+',740,85,'t'],['',740,121,'b','g']],740,110),
+N('m',790,230,140,40,'Pigtail + antenna',[['',790,250,'l']],860,254)];
 const coreWires=()=>{const w=[
 W('m','rail',R,[[20,27],[20,40]],'5 V source','5 V rail'),
-W('m','rail',R,[[20,40],[510,40]],'5 V rail','AMS1117 IN',[[60,40],[360,40],[295,40]]),
+W('m','rail',R,[[20,40],[490,40]],'5 V rail','AMS1117 VIN',[[60,40],[360,40]]),
 W('m','rail',R,[[60,60],[60,40]],'Nano 5V pin','5 V rail'),
 W('m','rail',R,[[360,170],[360,40]],'Level shifter HV','5 V rail'),
-W('m','v33',O,[[590,40],[760,40]],'AMS1117 OUT','3.3 V rail',[[620,40],[680,40],[740,40]]),
+W('m','v33',O,[[610,40],[760,40]],'AMS1117 OUT','3.3 V rail',[[620,40],[680,40],[740,40]]),
 W('m','v33',O,[[440,175],[620,175],[620,40]],'Level shifter LV','3.3 V rail'),
 W('m','v33',O,[[680,150],[680,40]],'Ra-02 3V3','3.3 V rail'),
 W('m','v33',O,[[740,40],[740,85]],'100 µF capacitor +','3.3 V rail')];
@@ -138,7 +145,7 @@ const pw=[
 N('p',20,110,100,80,'3.7 V Li-ion',[['+',120,135,'r'],['−',120,165,'r']],62,156),
 N('p',170,90,120,120,'TP4056 charger',[['B+',170,135,'l'],['B−',170,165,'l'],['OUT+',290,135,'r'],['OUT−',290,165,'r']],230,110),
 N('p',340,115,80,70,'Slide switch',[['',340,135,'l'],['',420,135,'r']],380,172),
-N('p',470,90,130,120,'Boost to 5 V',[['IN+',470,135,'l'],['IN−',470,165,'l'],['OUT+',600,135,'r'],['OUT−',600,165,'r']],535,108),
+N('p',470,90,130,120,'MH-CD42',[['BAT',470,135,'l'],['GND',470,165,'l'],['OUT-5V',600,135,'r'],['GND',600,165,'r']],535,108),
 N('p',470,20,130,50,'2 × 100 kΩ',[['in',470,45,'l'],['A0',600,45,'r'],['',535,70,'b','g']],535,41),
 N('p',650,30,140,30,'to Nano A0',[['',650,45,'l']],720,49),
 N('p',660,120,200,30,'to Nano 5V and AMS1117 IN',[['',660,135,'l']],760,139),
@@ -147,38 +154,39 @@ const pwW=[
 W('p','pw',R,[[120,135],[170,135]],'Battery +','TP4056 B+'),
 W('p','pw',K,[[120,165],[170,165]],'Battery −','TP4056 B−'),
 W('p','pw',R,[[290,135],[340,135]],'TP4056 OUT+','Slide switch'),
-W('p','pw',R,[[420,135],[470,135]],'Slide switch','Boost IN+',[[445,135]]),
-W('p','pw',K,[[290,165],[310,165],[310,225],[450,225],[450,165],[470,165]],'TP4056 OUT−','Boost IN−'),
-W('p','pw',R,[[600,135],[660,135]],'Boost OUT+','5 V rail'),
-W('p','pw',K,[[600,165],[660,165]],'Boost OUT−','GND'),
+W('p','pw',R,[[420,135],[470,135]],'Slide switch','MH-CD42 BAT',[[445,135]]),
+W('p','pw',K,[[290,165],[310,165],[310,225],[450,225],[450,165],[470,165]],'TP4056 OUT−','MH-CD42 GND'),
+W('p','pw',R,[[600,135],[660,135]],'MH-CD42 OUT-5V','5 V rail'),
+W('p','pw',K,[[600,165],[660,165]],'MH-CD42 GND','GND'),
 W('p','dv',R,[[445,135],[445,45],[470,45]],'Switch output','Divider top'),
 W('p','dv',C.a0,[[600,45],[650,45]],'Divider middle','Nano A0')];
 const badgeX=[
-N('m',240,82,70,26,'Push button',[['',240,95,'l'],['',310,95,'r','g']],275,99),
-N('m',190,115,44,24,'330 Ω',[['',190,127,'l'],['',234,127,'r']],212,131),
-N('m',265,115,60,24,'LED',[['',265,127,'l'],['',325,127,'r','g']],295,131),
-N('m',235,147,90,24,'from divider',[['',235,159,'l']],280,163)];
+N('m',226,82,96,26,'Push button',[['',226,95,'l'],['',322,95,'r','g']],274,99),
+N('m',178,115,52,24,'330 Ω',[['',178,127,'l'],['',230,127,'r']],204,131),
+N('m',262,115,60,24,'LED',[['',262,127,'l'],['',322,127,'r','g']],292,131),
+N('m',225,147,100,24,'from divider',[['',225,159,'l']],275,163)];
 const badgeXW=[
-W('m','io',C.btn,[[150,95],[240,95]],'Nano D2','Button (other leg to GND)'),
-W('m','io',C.led,[[150,127],[190,127]],'Nano D4','330 Ω resistor'),
-W('m','io',C.led,[[234,127],[265,127]],'330 Ω resistor','LED anode (cathode to GND)'),
-W('m','io',C.a0,[[150,159],[235,159]],'Nano A0','Battery divider middle')];
+W('m','io',C.btn,[[150,95],[226,95]],'Nano D2','Button (other leg to GND)'),
+W('m','io',C.led,[[150,127],[178,127]],'Nano D4','330 Ω resistor'),
+W('m','io',C.led,[[230,127],[262,127]],'330 Ω resistor','LED anode (cathode to GND)'),
+W('m','io',C.a0,[[150,159],[225,159]],'Nano A0','Battery divider middle')];
 const rxX=[
-N('m',190,83,44,24,'1 kΩ',[['',190,95,'l'],['',234,95,'r']],212,99),
-N('m',260,78,70,40,'NPN',[['B',260,95,'l'],['C',295,78,'t'],['E',330,110,'r','g']],292,108),
-N('m',255,48,80,24,'Buzzer',[['+',295,48,'t'],['−',295,72,'b']],272,64),
-N('m',235,131,90,45,'LCD',[['SDA',235,145,'l'],['SCL',235,165,'l'],['VCC',245,131,'t','5'],['GND',255,176,'b','g']],300,158)];
+N('m',166,152,42,24,'1 kΩ',[['',166,164,'l'],['',208,164,'r']],187,168),
+N('m',226,146,64,36,'NPN',[['B',226,164,'l'],['C',270,146,'t'],['E',290,172,'r','g']],254,178),
+N('m',246,104,64,30,'Buzzer',[['+',310,120,'r'],['−',270,134,'b']],278,119),
+N('m',215,50,120,46,'LCD',[['SDA',215,65,'l'],['SCL',215,85,'l'],['VCC',300,50,'t'],['',225,96,'b','g']],290,84)];
 const rxXW=[
-W('m','bz',Y,[[150,95],[190,95]],'Nano D5','1 kΩ resistor'),
-W('m','bz',Y,[[234,95],[260,95]],'1 kΩ resistor','NPN base'),
-W('m','bz',R,[[295,48],[295,40]],'Buzzer +','5 V rail',[[295,40]]),
-W('m','bz',Y,[[295,72],[295,78]],'Buzzer −','NPN collector'),
-W('m','lcd',C.sda,[[150,127],[195,127],[195,145],[235,145]],'Nano A4','LCD SDA'),
-W('m','lcd',C.scl,[[150,159],[205,159],[205,165],[235,165]],'Nano A5','LCD SCL')];
+W('m','bz',Y,[[150,164],[166,164]],'Nano D5','1 kΩ resistor'),
+W('m','bz',Y,[[208,164],[226,164]],'1 kΩ resistor','NPN base'),
+W('m','bz',R,[[310,120],[345,120],[345,40]],'Buzzer +','5 V rail',[[345,40]]),
+W('m','bz',Y,[[270,134],[270,146]],'Buzzer −','NPN collector'),
+W('m','lcd',C.sda,[[150,70],[185,70],[185,65],[215,65]],'Nano A4','LCD SDA'),
+W('m','lcd',C.scl,[[150,95],[190,95],[190,85],[215,85]],'Nano A5','LCD SCL'),
+W('m','lcd',R,[[300,50],[300,40]],'LCD VCC','5 V rail',[[300,40]])];
 const common=[
 {t:'rail',v:'m',h:'5 V rail'},{t:'v33',v:'m',h:'3.3 V rail'},{t:'spi',v:'m',h:'SPI lines through the level shifter'},{t:'dir',v:'m',h:'Direct lines'}];
 const txt={
-pw:['Power chain','Battery to TP4056 charger, then the slide switch, then a boost converter to 5 V. Use a plain boost converter, not an IP5306 board such as the MH-CD42: it shuts off at low current.','Check: the boost output reads 5.0 V (about ±0.2) with the switch on.'],
+pw:['Power chain','Battery to TP4056 charger, then the slide switch, then the MH-CD42 (BAT in, OUT-5V out, VIN left unconnected). It may switch itself off at low current, so it must be tested.','Check: OUT-5V reads 5.0 V (about ±0.2), and the badge stays on for at least 15 minutes untouched.'],
 dv:['Battery sense','Two 100 kΩ resistors in series from the switch output to ground. The middle point goes to Nano A0, so the BATT command can read the battery.','Check: the middle point reads about half the battery voltage.'],
 rail:['5 V rail','The 5 V rail feeds the Nano 5V pin, the AMS1117 input and the level shifter HV pin. All GND points are tied together.','Check: 5 V between the rail and ground before any module is inserted.'],
 v33:['3.3 V rail','The AMS1117 output feeds the radio 3V3 pin, the level shifter LV pin and a 100 µF capacitor close to the radio (+ to 3.3 V). Never use the Nano’s 3V3 pin for the radio.','Check: 3.3 V (about ±0.1) at the AMS1117 output before connecting the radio.'],
@@ -192,7 +200,7 @@ const mk=(unit)=>unit.map(([t,v])=>({t,v,h:txt[t][0],x:txt[t][1],c:txt[t][2]}));
 const U={
 badge:{nodes:[...pw,...coreNodes([['D2',150,95,'r'],['D4',150,127,'r'],['A0',150,159,'r']],'5 V from boost'),...badgeX],wires:[...pwW,...coreWires(),...badgeXW],
 steps:mk([['pw','p'],['dv','p'],['rail','m'],['v33','m'],['spi','m'],['dir','m'],['io','m'],['ant','m']])},
-rx:{nodes:[...coreNodes([['D5',150,95,'r'],['A4',150,127,'r'],['A5',150,159,'r']],'5 V from Nano (USB powered)'),...rxX],wires:[...coreWires(),...rxXW],
+rx:{nodes:[...coreNodes([['A4',150,70,'r'],['A5',150,95,'r'],['D5',150,164,'r']],'5 V from Nano (USB)'),...rxX],wires:[...coreWires(),...rxXW],
 steps:mk([['rail','m'],['v33','m'],['spi','m'],['dir','m'],['lcd','m'],['bz','m'],['ant','m']])}};
 U.rx.steps[0].x='Plug a power bank that does not auto-shut-off into the Nano USB port. The Nano 5V pin then feeds the AMS1117 input, the level shifter HV pin, the LCD and the buzzer. All GND points are tied together.';
 let unit='badge',step=0,all=false,hi=-1;
@@ -241,9 +249,9 @@ led.classList.add('on');say('Badge: button pressed, the stopwatch starts.');awai
 say('Badge to receiver: TEST|Z2|ID01|#'+s);await fly('TEST|Z2|ID01|#'+s,1);
 say('Receiver: packet is valid, RSSI and SNR are read, the ACK goes out first.');await fly('ACK|#'+s,-1);
 led.classList.add('on');say('Badge: ACK arrived, the stopwatch stops.');setTimeout(()=>led.classList.remove('on'),900);
-$('l1').textContent='Alert Received!';$('l2').textContent='ID:01 Z2 #'+s;$('bz').textContent='Buzzer ON';say('Receiver: LCD page 1 and the buzzer.');
+$('l1').textContent='Alert Received!';$('l2').textContent='ID: 01';$('bz').textContent='Buzzer ON';say('Receiver: LCD shows the alert and ID only, and the buzzer sounds.');
 await sl(1100);$('bz').textContent='Buzzer off';await sl(900);
-$('l1').textContent='RSSI: -97 dBm';$('l2').textContent='SNR: 2.25 dB';say('Receiver: LCD page 2 (example values).');
+say('Receiver to laptop over USB (example values): Zone 2, trial '+seq+', ID 01, RSSI -97 dBm, SNR 2.25 dB.');
 await sl(2200);$('l1').textContent='Gateway Ready';$('l2').textContent='Waiting Alert';
 busy=false;$('press').disabled=false}
 $('press').onclick=press;
