@@ -1,0 +1,3 @@
+Date,Block,Zone,Trial,Time Sent,Latency,Received,On time,Gateway RSSI (alert received),Gateway SNR (alert received),Badge RSSI (ACK received),Badge SNR (ACK received),Flag
+,DryRun-Zone2,2,1,,0.120,1,1,-97,2.25,-97,2.25,GATEWAY TIMESTAMP MISSING; UNRELIABLE: NO ACK ANCHOR IN THIS UPTIME SEGMENT
+,DryRun-Zone2,2,2,,-,0,0,-,-,-,-,ALERT NOT SEEN BY GATEWAY; UNRELIABLE: NO ACK ANCHOR IN THIS UPTIME SEGMENT
