@@ -12,7 +12,7 @@ try {
   }
 
   $failed = 0
-  foreach ($scenario in @("bug1", "bug2", "bug3", "bug4", "bug5", "bug6", "bug7", "bug8", "bug9", "bug10", "bug11", "bug12", "bug13", "bug14")) {
+  foreach ($scenario in @("bug1", "bug2", "bug3", "bug4", "bug5", "bug6", "bug7", "bug8", "bug9", "bug10", "bug11", "bug12", "bug13", "bug14", "bug15")) {
     & $output $scenario
     if ($LASTEXITCODE -ne 0) {
       $failed++
@@ -26,7 +26,7 @@ try {
     Write-Output "SUMMARY: $failed diagnostic group(s) failed"
     exit 1
   }
-  Write-Output "SUMMARY: all 14 diagnostic groups passed"
+  Write-Output "SUMMARY: all 15 diagnostic groups passed"
 } finally {
   Pop-Location
 }

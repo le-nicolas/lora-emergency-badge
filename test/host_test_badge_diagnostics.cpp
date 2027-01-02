@@ -631,6 +631,34 @@ bool bug14TxFailureAdvancesOrEndsModes() {
                  "TX failure advances TEST/CAL/WALK like ACK timeout and later manual press logs normally");
 }
 
+bool bug15UptimeTimeSentSurvivesRebootInDump() {
+  bootManual();
+  hostsim::setTimeMs(12345UL);
+  shortButtonPress();
+  const bool noClockSet = !clockIsSet && state == WAIT_ACK;
+  char expectedTime[TIME_TEXT_BYTES];
+  Protocol::formatTime(expectedTime, t0 / MILLISECONDS_PER_SECOND);
+  const bool expectedElapsedTime = std::strcmp(expectedTime, "00:00:12") == 0;
+  acknowledgeActive();
+  const std::string rowPrefix = std::string("Zone 1,1,") + expectedTime + ",";
+  const bool liveTimeMatches = Serial.output.find(rowPrefix) != std::string::npos;
+  const bool recordSaved = logCount == 1 && store.count == 1 &&
+                           EEPROM.read(EEPROM_LOG_ADDR) == FIRST_REAL_ZONE;
+
+  hostsim::setTimeMs(0);
+  logCount = 0;
+  store.count = 0;
+  Serial.output.clear();
+  setup(); // Simulate restart without erasing the simulated EEPROM.
+  Serial.output.clear();
+  serialCommand("DUMP");
+  const bool clockStillUnset = !clockIsSet;
+  const bool dumpMatches = Serial.output.find(rowPrefix) != std::string::npos;
+  return require(noClockSet && expectedElapsedTime && liveTimeMatches && recordSaved &&
+                     clockStillUnset && dumpMatches && logCount == 1,
+                 "unset-clock TimeSent is uptime and its EEPROM row survives restart and DUMP");
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -679,6 +707,9 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[1], "bug14") == 0) {
     return bug14TxFailureAdvancesOrEndsModes() ? 0 : 1;
+  }
+  if (std::strcmp(argv[1], "bug15") == 0) {
+    return bug15UptimeTimeSentSurvivesRebootInDump() ? 0 : 1;
   }
   std::fprintf(stderr, "unknown scenario: %s\n", argv[1]);
   return 2;
